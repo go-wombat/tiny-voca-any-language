@@ -1,0 +1,21 @@
+# Teacher: openbmb/VoxCPM2 (Apache-2.0, 2B, 30 languages, 48 kHz out), voice design and cloning, from the
+# `voxcpm` package on PyPI. GPU (RTX 50xx needs the torch cu128 wheels). build-essential: torch.compile
+# (inductor) needs a C compiler for the package's default `optimize=True`.
+# The same image runs Whisper (service `whisper`): torch + transformers + librosa are already in it.
+FROM python:3.12-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libsndfile1 ffmpeg build-essential \
+    && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128 \
+ && pip install --no-cache-dir voxcpm==2.0.3 torchcodec==0.7.0 soundfile==0.14.0 transformers==5.24.1
+
+# Weights fetched at build time into a read-only folder, pinned, so the teacher runs offline.
+ENV HOME=/opt/voxcpm/home PYTHONUNBUFFERED=1 HF_HOME=/opt/voxcpm/hf
+ARG VOXCPM_MODEL=openbmb/VoxCPM2
+ARG VOXCPM_REVISION=7936080b41163874f38610f46f438e2c0757f9fd
+ENV VOXCPM_MODEL=${VOXCPM_MODEL} VOXCPM_REVISION=${VOXCPM_REVISION} VOXCPM_PATH=/opt/voxcpm/VoxCPM2
+RUN python -c "import os; from huggingface_hub import snapshot_download as s; s(os.environ['VOXCPM_MODEL'], revision=os.environ['VOXCPM_REVISION'], local_dir=os.environ['VOXCPM_PATH'])" \
+ && rm -rf /opt/voxcpm/VoxCPM2/.cache \
+ && mkdir -p /opt/voxcpm/home && chmod -R a+rwX /opt/voxcpm/home && chmod -R a+rX /opt/voxcpm/VoxCPM2
+ENV HF_HUB_OFFLINE=1
+WORKDIR /state

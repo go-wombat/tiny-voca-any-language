@@ -1,0 +1,63 @@
+# Containers for recipe.py. It sets STATE_ROOT, INPUTS_ROOT, KIT_IMAGE, UID and GID; run it, not compose directly.
+# Paths inside every container: /opt/recipe = this repository (read-only), /state = STATE_ROOT (all outputs and
+# shared caches), /inputs = INPUTS_ROOT (read-only files a language config refers to, e.g. a reference recording).
+name: tiny-voca-recipe
+
+x-gpu: &gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+
+x-common: &common
+  user: "${UID:-1000}:${GID:-1000}"
+  shm_size: 8g
+  volumes:
+    - ./:/opt/recipe:ro
+    - ${STATE_ROOT:?set STATE_ROOT (recipe.py does)}:/state
+    - ${INPUTS_ROOT:?set INPUTS_ROOT (recipe.py does)}:/inputs:ro
+
+services:
+  # The language kit: tiny-voca (tiny-voca-it fork) with the language's profile and frontend, plus its aligner.
+  # Built outside this repository; docs/language-kit.md lists what it must provide.
+  kit:
+    <<: [*common, *gpu]
+    image: ${KIT_IMAGE:?set kit.image in the language config}
+    working_dir: ${KIT_WORKDIR:-/opt/kit}
+    environment:
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-8}
+      MKL_NUM_THREADS: ${OMP_NUM_THREADS:-8}
+      HF_HOME: ${KIT_HF_HOME:-/state/shared/hf}
+      HF_HUB_OFFLINE: "0"
+
+  # Teacher: VoxCPM2 (Apache-2.0), voice design and cloning, weights pinned and baked into the image.
+  teacher:
+    <<: [*common, *gpu]
+    image: tiny-voca-recipe-voxcpm:1
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.voxcpm
+    working_dir: /state
+
+  # Whisper large-v3 (Apache-2.0) on GPU, in the teacher image (torch cu128 + transformers); weights cached in /state/shared/hf.
+  whisper:
+    <<: [*common, *gpu]
+    image: tiny-voca-recipe-voxcpm:1
+    working_dir: /state
+    environment:
+      HF_HOME: /state/shared/hf
+      HF_HUB_OFFLINE: "0"
+
+  # DNSMOS + UTMOS sound scores, pitch and pulse locking, listening files, text download (CPU).
+  quality:
+    <<: *common
+    image: tiny-voca-recipe-quality:1
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.quality
+    working_dir: /state
+    environment:
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-8}
