@@ -4,7 +4,8 @@
     python scripts/make_dataset.py --state /state/xx --config /state/xx/language.json --output /state/xx/dataset/raw
 
 Keeps a voice's clip when Whisper read it back with CER <= whisper.max_cer (whisper_check.py rows in
-<state>/corpus/<voice>/asr-*.jsonl). Splits come from <state>/texts/splits.json: a sentence held out for
+<state>/corpus/<voice>/asr-*.jsonl). A sentence rendered twice (the retry of a rejected clip) keeps its
+attempt with the lower CER. Splits come from <state>/texts/splits.json: a sentence held out for
 validation or test is held out for every voice, everything else is train. Clip ids are <voice>-<text id>;
 the audio is linked, not copied (links resolve inside the containers, where /state is mounted).
 Output: train/validation/test.jsonl (id, text, lang, voice_id, audio, split, text_id, provenance),
@@ -41,15 +42,20 @@ def main():
     summary = {}
     for voice in c["voices"]:
         vid, corpus = voice["id"], a.state / "corpus" / voice["id"]
-        clips = {}
+        attempts = {}
         for log in sorted(corpus.glob("shard-*/clips.jsonl")):
             for clip in jsonl(log):
-                clips[clip["id"]] = (log.parent, clip)
-        asr = {r["id"]: r for f in sorted(corpus.glob("asr-*.jsonl")) for r in jsonl(f)}
-        missing = sorted(set(clips) - set(asr))
+                attempts[(str(log.parent), clip["id"])] = (log.parent, clip)
+        asr = {(r["dir"], r["id"]): r for f in sorted(corpus.glob("asr-*.jsonl")) for r in jsonl(f)}
+        missing = sorted(set(attempts) - set(asr))
         if missing:
             raise SystemExit(f"{vid}: {len(missing)} clips have no Whisper check (run `filter`), e.g. {missing[:3]}")
-        kept = sorted(i for i in clips if asr[i]["cer"] <= max_cer and i in texts)
+        best = {}   # sentence id -> (cer, folder, clip) of its best attempt
+        for key, (folder, clip) in attempts.items():
+            if clip["id"] not in best or asr[key]["cer"] < best[clip["id"]][0]:
+                best[clip["id"]] = (asr[key]["cer"], folder, clip)
+        clips = {i: (folder, clip) for i, (_, folder, clip) in best.items()}
+        kept = sorted(i for i, (c, _, _) in best.items() if c <= max_cer and i in texts)
         seconds = {"train": 0.0, "validation": 0.0, "test": 0.0}
         reference = voice.get("reference") or {}
         for text_id in kept:
@@ -58,13 +64,13 @@ def main():
             source = shard / "wav" / f"{text_id}.wav"
             (a.output / "audio" / f"{cid}.wav").symlink_to(source)
             split = split_of.get(text_id, "train")
-            text = clip.get("read") or clip["text"]
+            text = texts[text_id]["text"]   # what the model reads; the teacher read clip["read"] (digits spelled out)
             rows[split].append({
                 "id": cid, "text": text, "lang": c["language"], "voice_id": vid, "audio": f"audio/{cid}.wav", "split": split,
                 "text_id": text_id, "origin": "synthetic", "teacher_model": c["teacher"].get("kind", "voxcpm2"),
                 "reference_audio": reference.get("audio", f"voices/{vid}.wav"), "source_id": texts[text_id]["source"],
                 "source_license": texts[text_id]["license"], "audio_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
-                "duration_seconds": clip["audio_seconds"], "whisper_cer": round(asr[text_id]["cer"], 4)})
+                "duration_seconds": clip["audio_seconds"], "whisper_cer": round(best[text_id][0], 4)})
             seconds[split] += clip["audio_seconds"]
         summary[vid] = {"rendered": len(clips), "kept": len(kept),
                         "hours": {s: round(v / 3600, 2) for s, v in seconds.items()}}

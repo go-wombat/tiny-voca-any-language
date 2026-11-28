@@ -36,11 +36,14 @@ DIST = panphon.distance.Distance()
 _SETUP = {}
 
 
-def init_worker(voice, module):
+def init_worker(voice, module, numbers):
     from tiny_voca import text
     _SETUP["voice"] = voice
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    if numbers:
+        from tv import patch_numbers
+        patch_numbers(numbers)
     if module:
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
         from tv import load_frontend
         custom = load_frontend(module)
         text.espeak_words = lambda piece, v=None: custom.words(piece, voice)
@@ -123,7 +126,8 @@ def main():
     module = f.get("module")
     voice = f.get("voice", c["language"])
     sentences = [json.loads(l)["text"] for l in a.texts.read_text(encoding="utf-8").splitlines() if l.strip()]
-    with Pool(a.workers, initializer=init_worker, initargs=(voice, module)) as pool:
+    numbers = f.get("numbers")
+    with Pool(a.workers, initializer=init_worker, initargs=(voice, module, numbers)) as pool:
         counts = Counter(ph for phones in pool.imap(phones_of, sentences, chunksize=64) for ph in phones)
     min_count = f.get("min_count", 30)
     inventory = sorted((ph for ph, n in counts.items() if n >= min_count), key=lambda ph: (-counts[ph], ph))
@@ -152,7 +156,7 @@ def main():
         "closure_consonants": sorted(ph for ph in inventory if classes[ph]["closure"]),
         "canonical_map": merges, "aligner_labels": labels, "asr_language": c["whisper"]["language"],
         "abbreviations": f.get("abbreviations", []), "expansions": f.get("expansions", {}),
-        "frontend": {"module": module, "voice": voice} if module else None}
+        "frontend": {"module": module, "voice": voice} if module else None, "numbers": numbers}
     (a.out / "profile.json").write_text(json.dumps(profile, indent=1, ensure_ascii=False), encoding="utf-8")
     report = {"sentences": len(sentences), "phone_counts": dict(counts.most_common()), "inventory": len(inventory),
               "merged_rare": merges, "unknown": unknown, "unclassified": [ph for ph in inventory if not classes[ph]["known"]],

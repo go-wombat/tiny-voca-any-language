@@ -28,8 +28,10 @@ Check `<state>/<lang>/profile_report.json` before rendering:
 
 `<state>/<lang>/texts/summary.json` shows how many sentences the frontend rejected. Aim for under 2%.
 
-eSpeak NG supports more than 100 languages and reads numbers and common abbreviations itself. Its quality
-varies: test a handful of sentences with a native speaker before rendering 18,000.
+eSpeak NG supports more than 100 languages and reads common abbreviations itself. Digits are spelled out with
+num2words first (`frontend.numbers`), in training and at inference, so the model reads numbers exactly as the
+teacher did. eSpeak's quality varies by language: test a handful of sentences with a native speaker before
+rendering 18,000.
 
 ## Custom frontend: when eSpeak is not good enough
 

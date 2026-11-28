@@ -66,7 +66,7 @@ def main():
         if shutil.disk_usage(a.output).free < a.min_free_gb * 2**30:
             print(json.dumps({"stopped": "low disk", "free_gb": shutil.disk_usage(a.output).free / 2**30}), flush=True)
             break
-        text = row.get("split_text") or row["text"]
+        text = row.get("read") or row["text"]   # `read`: digits spelled out as the frontend reads them
         torch.manual_seed(a.seed + i)
         started = time.perf_counter()
         wav = model.generate(text=text, cfg_value=a.cfg, inference_timesteps=a.steps, **prompt)

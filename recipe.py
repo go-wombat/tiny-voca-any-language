@@ -13,12 +13,12 @@ Stages (README.md has the details):
   pick     Whisper read-back, sound scores and pitch for the samples, a ranked shortlist and a listening file
   gate     every voice clones its reference on held-out sentences and must pass the Whisper and sound limits
   render   every sentence in every voice, spread over the GPUs
-  filter   Whisper reads every clip back
+  filter   Whisper reads every clip back; a rejected clip is rendered once more with another seed
   dataset  one tiny-voca dataset (all voices), split by sentence
   align    features and phone alignment (by default with an edge trim at the aligned speech, then again)
   train    tiny-voca from scratch (the upstream recipe)
   vocoder  optional extra: a neural vocoder fitted to the voice model's output
-  eval     held-out sentences: Whisper CER/WER, DNSMOS/UTMOS, pulse locking, against the teacher
+  eval     tiny-voca's own evaluation, plus Whisper CER/WER, DNSMOS/UTMOS and pulse locking against the teacher
   listen   loudness-matched listening files per voice: teacher, model, optional baseline
   export   ONNX (+ int8), with the profile and the launcher needed to run the PyTorch model
 
@@ -152,8 +152,9 @@ class Recipe:
                 "--cfg", t.get("cfg", 2.0), "--steps", t.get("steps", 25)]
 
     def whisper_args(self):
-        w = self.c["whisper"]
-        return ["--language", w["language"], "--model", w.get("model", "openai/whisper-large-v3"), "--revision", w["revision"]]
+        w, numbers = self.c["whisper"], self.c.get("frontend", {}).get("numbers")
+        return (["--language", w["language"], "--model", w.get("model", "openai/whisper-large-v3"), "--revision", w["revision"]]
+                + (["--numbers", json.dumps(numbers)] if numbers else []))
 
     def streams(self):
         """(gpu, slot) pairs for the teacher: `streams_per_gpu`, or "auto" = GPU memory // `gb_per_stream`."""
@@ -265,16 +266,40 @@ class Recipe:
             clips = sum(len(self.jsonl(p)) for p in (self.h / "corpus" / vid).glob("shard-*/clips.jsonl"))
             log(f"render {vid}: {clips} clips")
 
+    def check_corpus(self, vid):
+        gpus = self.gpus
+        self.wait(*[self.start("whisper", ["python", f"{S}/whisper_check.py", "--root", f"{self.v}/corpus/{vid}",
+                                           "--out", f"{self.v}/corpus/{vid}/asr-{k}.jsonl", "--shard", f"{k}/{len(gpus)}",
+                                           *self.whisper_args()], gpu, f"filter-{vid}") for k, gpu in enumerate(gpus)])
+        best = {}
+        for row in (r for f in (self.h / "corpus" / vid).glob("asr-*.jsonl") for r in self.jsonl(f)):
+            if row["id"] not in best or row["cer"] < best[row["id"]]["cer"]:
+                best[row["id"]] = row
+        return best
+
     def filter(self):
-        gpus = self.need_gpu("filter")
+        self.need_gpu("filter")
+        max_cer, slots = self.c["whisper"]["max_cer"], self.streams()
         for vid in self.voices:
-            self.wait(*[self.start("whisper", ["python", f"{S}/whisper_check.py", "--root", f"{self.v}/corpus/{vid}",
-                                               "--out", f"{self.v}/corpus/{vid}/asr-{k}.jsonl", "--shard", f"{k}/{len(gpus)}",
-                                               *self.whisper_args()], gpu, f"filter-{vid}") for k, gpu in enumerate(gpus)])
-            rows = [r for f in (self.h / "corpus" / vid).glob("asr-*.jsonl") for r in self.jsonl(f)]
-            for limit in sorted({0.0, 0.02, self.c["whisper"]["max_cer"], 0.10}):
-                keep = [r for r in rows if r["cer"] <= limit]
-                log(f"filter {vid}: CER <= {limit:.2f}: {len(keep)}/{len(rows)} clips, "
+            best = self.check_corpus(vid)
+            retried = self.h / "corpus" / vid / ".retried"
+            rejected = [i for i, r in best.items() if r["cer"] > max_cer]
+            if rejected and not retried.exists():   # one more try with another seed, as upstream's generator does
+                texts = {r["id"]: r for r in self.jsonl(self.h / "texts" / "texts.jsonl")}
+                (self.h / "corpus" / vid / "retry.jsonl").write_text(
+                    "".join(json.dumps(texts[i], ensure_ascii=False) + "\n" for i in sorted(rejected) if i in texts),
+                    encoding="utf-8")
+                self.wait(*[self.start("teacher", ["python", f"{S}/teacher_voxcpm.py", "--set", f"{self.v}/corpus/{vid}/retry.jsonl",
+                                                   "--output", f"{self.v}/corpus/{vid}/shard-r{n}", "--shard", f"{n}/{len(slots)}",
+                                                   "--seed", 1001234, "--subtype", "PCM_16", *self.teacher_args(vid)],
+                                       gpu, f"filter-retry-{vid}-{n}") for n, (gpu, _) in enumerate(slots)])
+                best = self.check_corpus(vid)
+                retried.touch()
+                log(f"filter {vid}: retried {len(rejected)} rejected clips; "
+                    f"{sum(1 for i in rejected if best[i]['cer'] <= max_cer)} now pass")
+            for limit in sorted({0.0, 0.02, max_cer, 0.10}):
+                keep = [r for r in best.values() if r["cer"] <= limit]
+                log(f"filter {vid}: CER <= {limit:.2f}: {len(keep)}/{len(best)} sentences, "
                     f"{sum(r['audio_seconds'] for r in keep) / 3600:.2f} h")
 
     def dataset(self):
@@ -436,8 +461,17 @@ class Recipe:
                     locking += ["--group", f"{vid} {system}={rv}/eval/{vid}/{system}/wav/*.wav"]
                     if e.get("probes"):
                         quality += ["--group", f"{vid} {system} probes={rv}/eval/{vid}/{system}-probes/wav/*.wav"]
-        self.wait(self.start("whisper", ["python", f"{S}/whisper_score.py", "--out", f"{rv}/eval/asr.json",
-                                         *self.whisper_args(), *asr], self.gpus[0] if self.gpus else None, "eval-asr"),
+        gpu = self.gpus[0] if self.gpus else None
+        # tiny-voca's own evaluation (duration and pause ratios, mel distance to the teacher), without its
+        # English-tuned ASR: Whisper scoring for any language is whisper_score.py below
+        upstream = self.start("engine", ["python", f"{S}/tv.py", "-m", "tiny_voca.evaluate", "--checkpoint",
+                                         f"{rv}/voice/inference.pt", "--annotations", f"{self.v}/align/annotations",
+                                         "--output", f"{rv}/eval/tiny-voca", "--tag", self.run_name, "--splits", "validation",
+                                         "test", "--per-voice", e.get("per_voice", 50), "--novel", 0, "--no-asr",
+                                         "--device", "cuda" if gpu is not None else "cpu"], gpu, "eval-tiny-voca")
+        self.wait(upstream,
+                  self.start("whisper", ["python", f"{S}/whisper_score.py", "--out", f"{rv}/eval/asr.json",
+                                         *self.whisper_args(), *asr], gpu, "eval-asr"),
                   self.start("quality", ["python", f"{S}/quality.py", "--out", f"{rv}/eval/quality.json", *quality],
                              None, "eval-quality"),
                   self.start("quality", ["python", f"{S}/pulse_locking.py", "--out", f"{rv}/eval/locking.json", *locking],
@@ -453,6 +487,15 @@ class Recipe:
             lines.append(f"| {name} | {a[name]['clips']} | {100 * a[name]['cer']:.2f}% | {100 * a[name]['wer']:.1f}% | "
                          + " | ".join(f"{mean[x]:.2f}" if x in mean else "" for x in ("P808", "SIG", "OVRL", "UTMOS"))
                          + " | " + " / ".join(f"{x:.2f}" for x in bands) + " |")
+        report = self.rh / "eval" / "tiny-voca" / "report.json"
+        if report.exists():
+            summary = json.loads(report.read_text()).get("summary", {})
+            lines += ["", "tiny-voca evaluate (generated vs teacher clips):", "",
+                      "| split | duration ratio | pause ratio | mel DTW |", "|---|---|---|---|"]
+            for split in ("validation", "test"):
+                row = summary.get(split, {}).get("all", {})
+                lines.append(f"| {split} | " + " | ".join(f"{row[k]:.3f}" if isinstance(row.get(k), (int, float)) else ""
+                                                        for k in ("duration_ratio", "pause_ratio", "mel_dtw")) + " |")
         (self.rh / "eval" / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
         print("\n".join(lines), flush=True)
 

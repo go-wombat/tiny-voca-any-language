@@ -5,7 +5,8 @@ Engine image, with the language profile registered (scripts/tv.py):
     TV_PROFILE=/state/xx/profile.json python scripts/tv.py scripts/frontend_check.py --config /state/xx/config.json \
         --texts /state/xx/texts/texts.jsonl --splits /state/xx/texts/splits.json
 A sentence is dropped when the frontend reports unknown symbols or more tokens than the model takes
-(config max_tokens). texts.jsonl and splits.json are rewritten in place; the dropped rows go to
+(config max_tokens). A kept sentence with digits gets `read`: its text after the frontend's normalisation
+(digits spelled out, scripts/numerals.py), which is what the teacher reads. texts.jsonl and splits.json are rewritten in place; the dropped rows go to
 frontend_rejected.jsonl and the counts are added to summary.json, all next to texts.jsonl.
 """
 import argparse
@@ -15,6 +16,7 @@ from collections import Counter
 from pathlib import Path
 
 from tiny_voca.config import Config
+from tiny_voca import text as frontend
 from tiny_voca.text import phonemize
 
 
@@ -39,6 +41,8 @@ def main():
             reasons[reason] += 1
             rejected.append({**row, "reason": reason})
         else:
+            if any(ch.isdigit() for ch in row["text"]):
+                row = {**row, "read": frontend.normalize_text(row["text"], config.profile)}
             kept.append(row)
     ids = {r["id"] for r in kept}
     splits = {k: [i for i in v if i in ids] for k, v in json.loads(a.splits.read_text()).items()}

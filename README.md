@@ -21,18 +21,18 @@ texts ─► profile ─► design ─► pick ─► gate ─► render ─► 
 
 | stage | what it does |
 |---|---|
-| `texts` | Downloads the sentence sources (pinned by sha256). Keeps sentences without digits, of a sane length, in the configured alphabet. Draws validation and test sentences and holds them out for every voice. |
+| `texts` | Downloads the sentence sources (pinned by sha256). Keeps sentences without digits, of a sane length, in the configured alphabet. Draws validation and test sentences and holds them out for every voice. Adds number sentences from your templates (numbers, years, decimals, money), as upstream's dataset does. |
 | `profile` | Reads every sentence with eSpeak NG (or your frontend) and builds the language's phone inventory, phonetic classes and aligner labels (docs/frontends.md). Drops sentences the frontend cannot read. |
 | `design` | For every invented voice, voice design speaks a few sentences per written description and seed. |
 | `pick` | Whisper read-back, DNSMOS, UTMOS and pitch rank the samples into a shortlist and a listening file. You listen, then run `choose` (or set `AUTO_PICK=1`). |
 | `gate` | Every voice clones its reference on up to 120 held-out sentences. It must stay under the Whisper CER limit and above the DNSMOS P808 limit before any corpus is rendered. |
 | `render` | Every sentence in every voice. The teacher clones ONE reference clip per voice, so the voice stays the same. Spread over all GPUs, resumable. |
-| `filter` | Whisper large-v3 reads every clip back. |
+| `filter` | Whisper large-v3 reads every clip back. A rejected clip is rendered once more with another seed, as upstream's generator does. |
 | `dataset` | Keeps clips under `whisper.max_cer`. One dataset with all voices, split by sentence. |
 | `align` | tiny-voca's features and forced alignment. By default, clip edges are trimmed at the aligned speech (teachers add silence) and alignment runs again. |
 | `train` | tiny-voca from scratch, the upstream command: 104k steps, GAN from step 8k. |
 | `vocoder` | Optional extra: a neural vocoder fitted to the voice model's own output. |
-| `eval` | Renders held-out sentences in every voice. Reports Whisper CER/WER, DNSMOS/UTMOS and pulse locking (buzz), next to the teacher and an optional baseline. |
+| `eval` | tiny-voca's own `evaluate` (duration and pause ratios, mel distance to the teacher). Also renders held-out sentences in every voice and reports Whisper CER/WER, DNSMOS/UTMOS and pulse locking (buzz), next to the teacher and an optional baseline. |
 | `listen` | Per voice, the same sentences as teacher → model → baseline, loudness-matched. |
 | `export` | ONNX and an int8 version, plus `profile.json` and `tv.py` to run the PyTorch model. |
 
@@ -72,12 +72,26 @@ python3 recipe.py my-language.json status
   frontend.
 - `docker compose build --build-arg TORCH_INDEX=<url>` picks the torch wheels for another CUDA version.
 
+## How numbers are read
+
+As in upstream's dataset, number sentences come from templates. The digits are spelled out by `num2words`
+(`frontend.numbers`), and the same function runs in every place that reads text:
+- the teacher reads the spelled-out text;
+- tiny-voca's frontend expands the digits identically before eSpeak, in training and at inference;
+- Whisper's digits are spelled out before scoring.
+
+So audio, tokens and the check always agree.
+
+Corpus sentences that contain digits are still dropped, because their numbers can be ordinals, dates or ranges
+that a plain cardinal reading gets wrong.
+
 ## The language file
 
 | key | what |
 |---|---|
 | `language` | Code used for folders and the profile (not `en`: English is upstream tiny-voca). |
-| `frontend` | `voice` (eSpeak NG voice), `locale`, `min_count` (fewest occurrences for a phone of its own), `max_merge_distance`, optional `abbreviations`/`expansions`, optional `module` (docs/frontends.md). |
+| `frontend` | `voice` (eSpeak NG voice), `locale`, `min_count` (fewest occurrences for a phone of its own), `max_merge_distance`, `numbers` (num2words language code and decimal separator), optional `abbreviations`/`expansions`, optional `module` (docs/frontends.md). |
+| `templates` | `frames`: sentences written in the language with slots `{int}` `{big}` `{year}` `{decimal}` `{month}`. Write currency and units as words. Also `months` (words), `count`, `seed`. Training data only. |
 | `texts` | `sources` (url, sha256, licence), `letters` (regex character class), length limits, `exclude` (jsonl files whose texts must stay unseen), `held_out` (counts and seed). |
 | `teacher` | `mode`: `ultimate` (reference audio + its transcript as prompt) or `clone`. Also `cfg`, `steps`, `streams_per_gpu` (`auto` = GPU memory / `gb_per_stream`). |
 | `whisper` | Model, pinned revision, Whisper language code, `max_cer` for keeping a clip. |
@@ -125,4 +139,5 @@ with `RUN=<name>` against the base on the same data, and keep it only if `eval` 
 - [Hugging Face jobs-recipes](https://github.com/davanstrien/jobs-recipes) for the staged, resumable layout.
 - VoxCPM2: Apache-2.0. Whisper large-v3: Apache-2.0.
 - eSpeak NG: GPL-3.0, run as a separate program, not bundled with models.
-- panphon: MIT. DNSMOS via torchmetrics. UTMOS22 via [SpeechMOS](https://github.com/tarepan/SpeechMOS).
+- panphon: MIT. num2words: LGPL-2.1, used as a library in the containers. DNSMOS via torchmetrics. UTMOS22 via
+  [SpeechMOS](https://github.com/tarepan/SpeechMOS).

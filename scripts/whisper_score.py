@@ -9,7 +9,8 @@ on the same texts. Whisper service (GPU fp16 when present):
 A group is NAME=MANIFEST[:SUBDIR]:
   * a .jsonl dataset (rows with id, audio, text[, split_text]); audio relative to its folder or absolute;
   * a render.json (render_set.py, teacher_voxcpm.py); audio is <its folder>/<SUBDIR>/<id>.wav.
-The reference is `split_text` when a row has it, else `text`. Greedy decoding, language forced.
+The reference is `read` (digits spelled out) when a row has it, else `text`; with --numbers, digits in both
+are spelled out (scripts/numerals.py). Greedy decoding, language forced.
 """
 import argparse
 import json
@@ -20,6 +21,7 @@ import torch
 from transformers import WhisperForConditionalGeneration, WhisperProcessor
 
 from metrics import cer, corpus_rates, normalize, wer
+from numerals import expand_numbers
 
 SR = 16000
 
@@ -31,7 +33,7 @@ def load_group(spec):
         clips = json.loads(manifest.read_text(encoding="utf-8"))["clips"]
         return [(c["id"], manifest.parent / subdir / f"{c['id']}.wav", c.get("read") or c["text"]) for c in clips]
     rows = [json.loads(line) for line in manifest.read_text(encoding="utf-8").splitlines() if line.strip()]
-    return [(r["id"], manifest.parent / r["audio"], r.get("split_text") or r["text"]) for r in rows]
+    return [(r["id"], manifest.parent / r["audio"], r.get("read") or r["text"]) for r in rows]
 
 
 def main():
@@ -41,8 +43,11 @@ def main():
     p.add_argument("--language", required=True)
     p.add_argument("--model", default="openai/whisper-large-v3")
     p.add_argument("--revision", required=True)
+    p.add_argument("--numbers", help='JSON {"lang": num2words code, "decimal": ...}: spell out digits before scoring')
     p.add_argument("--batch", type=int, default=16)
     a = p.parse_args()
+    numbers = json.loads(a.numbers) if a.numbers else None
+    spell = (lambda t: expand_numbers(t, numbers["lang"], numbers.get("decimal", "."))) if numbers else (lambda t: t)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
     processor = WhisperProcessor.from_pretrained(a.model, revision=a.revision)
@@ -62,7 +67,7 @@ def main():
             with torch.inference_mode():
                 ids = model.generate(feats, language=a.language, task="transcribe", num_beams=1, max_new_tokens=200)
             for (clip_id, _, reference), hypothesis in zip(chunk, processor.batch_decode(ids, skip_special_tokens=True)):
-                ref, hyp = normalize(reference), normalize(hypothesis)
+                ref, hyp = normalize(spell(reference)), normalize(spell(hypothesis))
                 rows.append({"id": clip_id, "reference": ref, "hypothesis": hyp, "cer": cer(ref, hyp), "wer": wer(ref, hyp)})
         total_cer, total_wer = corpus_rates([(r["reference"], r["hypothesis"]) for r in rows])
         report["groups"][label] = {"clips": len(rows), "cer": total_cer, "wer": total_wer, "rows": rows}

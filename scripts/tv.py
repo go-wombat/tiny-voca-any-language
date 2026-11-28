@@ -14,6 +14,10 @@ words as lists of `(phone, stress)` pairs, the shape of `tiny_voca.text.espeak_w
 for this process. The profile's voice field then reads `custom:<file>:<sha256 prefix>`; it is part of the
 profile identity, so a model trained with one frontend refuses another.
 
+If the profile has `numbers` ({"lang": num2words code, "decimal": "," or "."}), digits are spelled out with
+num2words (scripts/numerals.py) before the frontend, exactly as the teacher read them. This is recorded as the
+expansion key "<numbers>" in the profile identity, so a model trained with it refuses a profile without it.
+
 Also turns off numba's on-disk cache: several processes writing librosa's cache at once corrupt it and the
 next process segfaults (BrokenProcessPool). Compiling in memory gives identical results.
 """
@@ -48,6 +52,19 @@ def load_frontend(path):
     return module
 
 
+NUMBERS_KEY = "<numbers>"
+
+
+def patch_numbers(numbers):
+    """Spell out digits in tiny-voca's text normalisation (train, alignment and inference alike)."""
+    from tiny_voca import text
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from numerals import expand_numbers
+    original = text.normalize_text
+    text.normalize_text = lambda value, profile=None: original(
+        expand_numbers(value, numbers["lang"], numbers.get("decimal", ".")), profile)
+
+
 def register(path):
     """Add the profile in `path` to tiny_voca's profile table; returns it."""
     from tiny_voca import languages, text
@@ -60,12 +77,16 @@ def register(path):
             raise SystemExit(f"frontend module {module_path} changed since the profile was made")
         custom = load_frontend(module_path)
         text.espeak_words = lambda piece, voice=None: custom.words(piece, frontend.get("voice"))
+    expansions = dict(p.get("expansions", {}))
+    if p.get("numbers"):
+        patch_numbers(p["numbers"])
+        expansions[NUMBERS_KEY] = f"num2words:{p['numbers']['lang']}:{p['numbers'].get('decimal', '.')}"
     profile = languages.LanguageProfile(
         language=p["language"], locale=p["locale"], version=p["version"], espeak_voice=p["espeak_voice"],
         consonants=tuple(p["consonants"]), vowels=tuple(p["vowels"]), voiceless=frozenset(p["voiceless"]),
         fricatives=frozenset(p["fricatives"]), abbreviations=frozenset(p.get("abbreviations", [])),
         canonical_map=MappingProxyType({k: tuple(v) for k, v in p.get("canonical_map", {}).items()}),
-        expansions=MappingProxyType(p.get("expansions", {})),
+        expansions=MappingProxyType(expansions),
         aligner_labels=MappingProxyType(p.get("aligner_labels", {})),
         default_asr_language=p.get("asr_language", p["language"]),
         closure_consonants=frozenset(p.get("closure_consonants", [])))

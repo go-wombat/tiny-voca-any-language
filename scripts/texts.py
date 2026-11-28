@@ -12,6 +12,14 @@ Every source is downloaded once into <out>/sources/ and must match its sha256. A
 Double quotes are dropped and spaces normalised. Then `held_out.validation` and `held_out.test` sentences of
 at least `held_out.min_words` words are drawn (seeded): they are held out for EVERY voice, so no voice trains
 on another voice's evaluation sentences.
+
+Numbers, as upstream tiny-voca's templates: `templates.frames` are sentences written for the language with
+slots, filled `templates.count` times (seeded) with digits:
+  {int} 0-999, {big} 1,000-999,999, {year} 1900-2035, {decimal} e.g. 12,5 (with `frontend.numbers.decimal`),
+  {month} a word from `templates.months`.
+Write currency and units as words in the frame ("{int} kroner", "{decimal} procent"). The frontend spells
+the digits out (num2words, scripts/numerals.py) and frontend_check.py stores that reading as `read`, which the
+teacher reads. Template sentences are training data only, never held out.
 Output: texts.jsonl (id t_<sha1[:16]>, text, source, license), splits.json, summary.json.
 """
 import argparse
@@ -40,6 +48,33 @@ def fetch(source, folder):
     if digest != source["sha256"]:
         raise SystemExit(f"{name}: sha256 {digest} differs from the configured {source['sha256']}")
     return name, path
+
+
+def templates(config, seen):
+    """Number sentences from `templates.frames` (training only)."""
+    tpl = config.get("templates") or {}
+    if not tpl.get("frames"):
+        return []
+    numbers = config.get("frontend", {}).get("numbers")
+    if not numbers:   # without num2words the teacher and the frontend would each read digits their own way
+        print("templates skipped: set frontend.numbers so digits are spelled out the same way everywhere", flush=True)
+        return []
+    decimal = numbers.get("decimal", ".")
+    r = random.Random(tpl.get("seed", 1))
+    slots = {"int": lambda: str(r.randint(0, 999)), "big": lambda: str(r.randint(1000, 999999)),
+             "year": lambda: str(r.randint(1900, 2035)),
+             "decimal": lambda: f"{r.randint(0, 99)}{decimal}{r.randint(1, 99)}",
+             "month": lambda: r.choice(tpl.get("months") or ["?"])}
+    out = []
+    for _ in range(tpl.get("count", 2000)):
+        frame = r.choice(tpl["frames"])
+        text = re.sub(r"\{(\w+)\}", lambda m: slots[m.group(1)](), frame)
+        if norm(text) in seen:
+            continue
+        seen.add(norm(text))
+        out.append({"id": "n_" + hashlib.sha1(text.encode()).hexdigest()[:16], "text": text, "source": "templates",
+                    "license": tpl.get("license", "templates written for this language config"), "template": True})
+    return out
 
 
 def main():
@@ -78,12 +113,13 @@ def main():
         rows = random.Random(t.get("seed", 1)).sample(rows, min(t["limit"], len(rows)))
     h = t.get("held_out", {})
     eligible = [r["id"] for r in rows if len(r["text"].split()) >= h.get("min_words", 6)]
+    rows += templates(json.loads(a.config.read_text(encoding="utf-8")), seen)
     draw = random.Random(h.get("seed", 1)).sample(eligible, h.get("validation", 150) + h.get("test", 150))
     splits = {"validation": draw[: h.get("validation", 150)], "test": draw[h.get("validation", 150):]}
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "texts.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
     (a.out / "splits.json").write_text(json.dumps(splits, indent=1))
-    summary = {"kept": len(rows), "dropped": dropped, "characters": sum(len(r["text"]) for r in rows),
+    summary = {"kept": len(rows), "templates": sum(1 for r in rows if r.get("template")), "dropped": dropped, "characters": sum(len(r["text"]) for r in rows),
                "validation": len(splits["validation"]), "test": len(splits["test"])}
     (a.out / "summary.json").write_text(json.dumps(summary))
     print(json.dumps(summary))

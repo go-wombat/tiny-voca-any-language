@@ -10,6 +10,7 @@
     "max_merge_distance": 3.0,
     "abbreviations": [],
     "expansions": {},
+    "numbers": {"lang": "xx", "decimal": ","},
     "module": null
   },
 
@@ -29,6 +30,20 @@
     "max_chars": 250,
     "exclude": [],
     "held_out": {"validation": 150, "test": 150, "min_words": 6, "seed": 1}
+  },
+
+  "templates": {
+    "count": 2000,
+    "seed": 1,
+    "license": "written for this config",
+    "frames": [
+      "<It costs {int} <currency word>.>",
+      "<She was born in {year}.>",
+      "<The town has {big} inhabitants.>",
+      "<The price rose by {decimal} percent in {month}.>",
+      "<Is the meeting on {month} {int}?>"
+    ],
+    "months": ["<january>", "<february>", "<...>"]
   },
 
   "teacher": {"kind": "voxcpm2", "mode": "ultimate", "cfg": 2.0, "steps": 25, "streams_per_gpu": "auto", "gb_per_stream": 7},
@@ -84,5 +99,5 @@
 
   "vocoder": {"base_steps": 100000, "fit_steps": 20000, "pair_smooth": 9},
 
-  "eval": {"clips": 120, "probes": null, "baseline": null}
+  "eval": {"clips": 120, "per_voice": 50, "probes": null, "baseline": null}
 }
