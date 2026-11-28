@@ -1,6 +1,7 @@
-# Containers for recipe.py. It sets STATE_ROOT, INPUTS_ROOT, KIT_IMAGE, UID and GID; run it, not compose directly.
-# Paths inside every container: /opt/recipe = this repository (read-only), /state = STATE_ROOT (all outputs and
-# shared caches), /inputs = INPUTS_ROOT (read-only files a language config refers to, e.g. a reference recording).
+# Containers for recipe.py, which sets STATE_ROOT, INPUTS_ROOT, UID and GID; run recipe.py, not compose directly.
+# In every container: /opt/recipe = this repository (read-only), /state = STATE_ROOT (outputs and shared caches),
+# /inputs = INPUTS_ROOT (read-only files a language config refers to, e.g. a recording to clone).
+# Build once: docker compose build   (TORCH_INDEX build arg for another CUDA version or CPU, see the Dockerfiles)
 name: tiny-voca-recipe
 
 x-gpu: &gpu
@@ -15,49 +16,46 @@ x-gpu: &gpu
 x-common: &common
   user: "${UID:-1000}:${GID:-1000}"
   shm_size: 8g
+  working_dir: /state
   volumes:
     - ./:/opt/recipe:ro
-    - ${STATE_ROOT:?set STATE_ROOT (recipe.py does)}:/state
-    - ${INPUTS_ROOT:?set INPUTS_ROOT (recipe.py does)}:/inputs:ro
+    - ${STATE_ROOT:?run recipe.py}:/state
+    - ${INPUTS_ROOT:?run recipe.py}:/inputs:ro
 
 services:
-  # The language kit: tiny-voca (tiny-voca-it fork) with the language's profile and frontend, plus its aligner.
-  # Built outside this repository; docs/language-kit.md lists what it must provide.
-  kit:
+  # tiny-voca (tiny-voca-it fork) + eSpeak NG + aligner: profile, features, alignment, training, export.
+  engine:
     <<: [*common, *gpu]
-    image: ${KIT_IMAGE:?set kit.image in the language config}
-    working_dir: ${KIT_WORKDIR:-/opt/kit}
+    image: tiny-voca-recipe-engine:1
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.engine
     environment:
       OMP_NUM_THREADS: ${OMP_NUM_THREADS:-8}
       MKL_NUM_THREADS: ${OMP_NUM_THREADS:-8}
-      HF_HOME: ${KIT_HF_HOME:-/state/shared/hf}
-      HF_HUB_OFFLINE: "0"
 
-  # Teacher: VoxCPM2 (Apache-2.0), voice design and cloning, weights pinned and baked into the image.
+  # Teacher: VoxCPM2 (Apache-2.0), voice design and cloning.
   teacher:
     <<: [*common, *gpu]
     image: tiny-voca-recipe-voxcpm:1
     build:
       context: .
       dockerfile: docker/Dockerfile.voxcpm
-    working_dir: /state
 
-  # Whisper large-v3 (Apache-2.0) on GPU, in the teacher image (torch cu128 + transformers); weights cached in /state/shared/hf.
+  # Whisper large-v3 in the teacher image (torch + transformers); weights cached in /state/shared/hf.
   whisper:
     <<: [*common, *gpu]
     image: tiny-voca-recipe-voxcpm:1
-    working_dir: /state
     environment:
       HF_HOME: /state/shared/hf
       HF_HUB_OFFLINE: "0"
 
-  # DNSMOS + UTMOS sound scores, pitch and pulse locking, listening files, text download (CPU).
+  # Sound scores (DNSMOS, UTMOS), pitch, pulse locking, listening files, text downloads (CPU).
   quality:
     <<: *common
     image: tiny-voca-recipe-quality:1
     build:
       context: .
       dockerfile: docker/Dockerfile.quality
-    working_dir: /state
     environment:
       OMP_NUM_THREADS: ${OMP_NUM_THREADS:-8}

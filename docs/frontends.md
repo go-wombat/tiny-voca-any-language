@@ -1,0 +1,62 @@
+# Frontends: how a language's text becomes tiny-voca tokens
+
+tiny-voca reads phones, not letters. A language needs:
+- a **frontend**: text in, phones (with stress) out;
+- a **profile**: the fixed, ordered list of phones the model has tokens for, plus a few phonetic classes.
+
+The recipe makes both without any language-specific code.
+
+## Default: eSpeak NG, profile built from the corpus
+
+`profile` (scripts/make_profile.py) reads every sentence of the corpus with eSpeak NG. It uses the voice in
+`frontend.voice` and the same text path tiny-voca uses at training and inference time.
+
+- **Inventory.** Every eSpeak unit seen at least `frontend.min_count` times becomes a token (e.g. `t`, `aɪ`,
+  `tʃ`).
+- **Rare units** are mapped to the closest inventory phone by phonological features ([panphon](https://github.com/dmort27/panphon)),
+  up to `frontend.max_merge_distance`. Anything further stays unknown, and its sentences are dropped.
+- **Classes.** Vowel, voiceless, voiceless fricative and stop/affricate come from panphon's features of each
+  phone. tiny-voca derives its masks and alignment checks from them.
+- **Alignment labels.** The forced aligner (`facebook/wav2vec2-lv-60-espeak-cv-ft`, pinned) was trained on
+  eSpeak phones of many languages, so most phones are already its labels. A phone it lacks is aligned with
+  its closest label.
+
+Check `<state>/<lang>/profile_report.json` before rendering:
+- `unknown`: phones that will drop sentences;
+- `merged_rare`: what was folded into what;
+- `unclassified`: phones panphon did not know, classed by their letters.
+
+`<state>/<lang>/texts/summary.json` shows how many sentences the frontend rejected. Aim for under 2%.
+
+eSpeak NG supports more than 100 languages and reads numbers and common abbreviations itself. Its quality
+varies: test a handful of sentences with a native speaker before rendering 18,000.
+
+## Custom frontend: when eSpeak is not good enough
+
+Some languages need what eSpeak does not do well: lexical stress (Ukrainian, Russian), a lexicon, a G2P
+model, or tones. Write a Python file with one function and set `frontend.module` to its path inside the
+containers (e.g. `/inputs/my_frontend.py`):
+
+```python
+def words(text, voice):
+    """One text piece (no punctuation) -> words, each a list of (phone, stress) pairs.
+    stress: 0 none, 1 primary, 2 secondary. Phones are strings, e.g. "t", "aɪ", "ʃː"."""
+    return [[("p", 0), ("ɾ", 0), ("i", 1)], ...]
+```
+
+It replaces eSpeak everywhere: in the profile, the alignment, training and inference. The profile records the
+file's sha256 in its voice field, so a model trained with it refuses any other frontend version. Any
+packages the module imports must be installed in the engine image (extend `docker/Dockerfile.engine`).
+Reuse what exists for the language (a stress tool, a lexicon) instead of writing rules by hand.
+
+## Running a trained model
+
+`export` writes the ONNX model and, next to the PyTorch weights, the `profile.json` and `tv.py` that register
+the language with tiny-voca:
+
+```bash
+TV_PROFILE=profile.json python tv.py -m tiny_voca.infer --checkpoint voice.pt --voice M1 --text "..." --output out.wav
+```
+
+The ONNX model takes token ids. Producing them on a device needs the same frontend: eSpeak NG with the
+profile's mapping, or the custom module.

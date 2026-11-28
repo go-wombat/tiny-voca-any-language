@@ -8,13 +8,13 @@ ALIGNED first and last phone keeps unvoiced onsets (s, f, h), which an energy or
 holds a 50 ms frame within --guard-db of the clip's speech level (90th percentile frame): that may be a
 late-aligned word, and trimming never removes possible speech. Clips without an alignment are copied as
 they are. Features and alignment are then run again on the result, so a bad cut meets the same QC as
-any other clip. Kit image (numpy, soundfile):
+any other clip. Engine image (numpy, soundfile):
 
     python scripts/trim_edges.py --data /state/xx/dataset/raw --alignments <jsonl> [...] [--system adapted] \
         --config /state/xx/configs/data.json --output /state/xx/dataset/trim
 
 --alignments: jsonl rows with `id` and `durations` (frames per token, first and last token the edge
-pauses): a ctc-head evaluation's clips.jsonl (with --system adapted) or tiny_voca.annotate's split files.
+pauses), as tiny_voca.annotate writes them; --system keeps only rows of one aligner system when a file has several.
 """
 import argparse
 import hashlib

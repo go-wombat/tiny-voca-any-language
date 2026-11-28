@@ -1,0 +1,37 @@
+# The tiny-voca engine for any language: tiny-voca-it (tiny-voca with language profiles, neural vocoder and
+# texture loss) at a pinned commit, eSpeak NG, panphon for phone features, and the pinned alignment
+# recogniser and Vocos weights baked in so runs are reproducible. No language is built in: scripts/tv.py
+# registers the profile that scripts/make_profile.py writes for each language.
+#   docker compose build engine                                  # CUDA 12.8 wheels (most NVIDIA GPUs from 2016 on)
+#   docker compose build --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu engine   # CPU only
+FROM python:3.12-slim
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates libsndfile1 espeak-ng \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cu128
+RUN pip install --no-cache-dir torch==2.8.0 torchaudio==2.8.0 --index-url ${TORCH_INDEX}
+# Versions that work together with this tiny-voca-it commit (transformers < 5, librosa < 1 as its pyproject asks).
+RUN pip install --no-cache-dir transformers==4.57.1 huggingface_hub==0.36.0 librosa==0.11.0 numba==0.62.1 numpy==2.3.5 \
+        scipy==1.17.0 soundfile==0.14.0 pyarrow==26.0.1 onnx==1.19.1 onnxruntime==1.23.2 panphon==0.22.2 \
+ && pip install --no-cache-dir --no-deps vocos==0.1.0 encodec==0.1.1 einops==0.8.1
+
+ARG TINY_VOCA_REPO=https://github.com/carbogninalberto/tiny-voca-it.git
+ARG TINY_VOCA_COMMIT=3af29ad
+RUN git clone ${TINY_VOCA_REPO} /opt/tiny-voca && git -C /opt/tiny-voca checkout ${TINY_VOCA_COMMIT} \
+ && pip install --no-cache-dir --no-deps -e /opt/tiny-voca
+
+# Models fetched at build time into a read-only cache. tiny_voca.annotate loads the recogniser from the cache
+# by its "main" ref, so that ref is pointed at the pinned commit.
+ENV HF_HOME=/opt/hf PYTHONUNBUFFERED=1 NUMBA_CACHE_DIR=/tmp/numba
+ARG ALIGNER=facebook/wav2vec2-lv-60-espeak-cv-ft
+ARG ALIGNER_REVISION=ae45363bf3413b374fecd9dc8bc1df0e24c3b7f4
+ARG VOCOS=charactr/vocos-mel-24khz
+ARG VOCOS_REVISION=0feb3fdd929bcd6649e0e7c5a688cf7dd012ef21
+RUN python -c "from huggingface_hub import snapshot_download as s; s('${ALIGNER}', revision='${ALIGNER_REVISION}'); s('${VOCOS}', revision='${VOCOS_REVISION}')" \
+ && for repo in "${ALIGNER}:${ALIGNER_REVISION}" "${VOCOS}:${VOCOS_REVISION}"; do \
+      name=${repo%%:*}; mkdir -p "/opt/hf/hub/models--${name/\//--}/refs"; echo -n "${repo##*:}" > "/opt/hf/hub/models--${name/\//--}/refs/main"; done \
+ && chmod -R a+rX /opt/hf /opt/tiny-voca
+ENV HF_HUB_OFFLINE=1
+WORKDIR /state

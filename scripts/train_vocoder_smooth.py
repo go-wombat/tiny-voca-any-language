@@ -1,6 +1,6 @@
 """tiny_voca.train_vocoder where the voice-model (paired) crops are graded on a time-smoothed spectrum.
 
-In the Danish port, fitting the vocoder to a texture-trained voice model's pairs cut the buzz but
+Measured on an earlier port: fitting the vocoder to a texture-trained voice model's pairs cut the buzz but
 flattened the vowel motion the texture loss adds (0.472 / 0.429 / 0.376 at 1-2 / 2-4 / 4-8 kHz
 -> 0.44 / 0.40 / 0.35 after fitting). Reason: on a paired crop the input
 is the voice model's spectrogram, but the mel L1 and the distillation magnitude grade every frame

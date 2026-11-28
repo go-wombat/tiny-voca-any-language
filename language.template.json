@@ -1,29 +1,16 @@
 {
-  "_comment": "Template: copy it next to your language kit, replace every xx/<...> value, keep it under version control. README.md explains each section; docs/language-kit.md what the kit image must provide.",
+  "_comment": "Copy this file, replace every xx and <...>, keep it with your project. README.md explains each key.",
   "language": "xx",
   "name": "<Language name>",
 
-  "kit": {
-    "image": "<your-kit-image:tag>",
-    "workdir": "/opt/kit",
-    "config": "/opt/kit/config.xx.json",
-    "aligner": {
-      "kind": "annotate",
-      "_kinds": "annotate = upstream tiny_voca.annotate (wav2vec2 eSpeak phone aligner, model/revision below); ctc-head = a CTC head refitted on this corpus (tool = the kit's adapt_head.py; optional head + timing to reuse a fitted one)",
-      "model": "facebook/wav2vec2-lv-60-espeak-cv-ft",
-      "revision": null
-    },
-    "init": {
-      "english": {
-        "repo": "n4ze3m/tiny-voca",
-        "revision": "5fe06641d0afecb3c04bc9faca2cf64d9b2b1600",
-        "file": "tiny-voca.pt",
-        "sha256": "ebb22871524c5732520fb1652e6aefcec708a7452e83bdd00adcf6181db5ef70"
-      },
-      "voice": "M2",
-      "command": "python /opt/kit/<initialize_xx.py> --source {source} --source-sha256 {sha256} --config {config} --voice {voice} --output {output} --report {report}"
-    },
-    "onnx_check": null
+  "frontend": {
+    "voice": "xx",
+    "locale": "xx-XX",
+    "min_count": 30,
+    "max_merge_distance": 3.0,
+    "abbreviations": [],
+    "expansions": {},
+    "module": null
   },
 
   "texts": {
@@ -34,7 +21,7 @@
         "license": "CC0-1.0 (Common Voice sentence collector)"
       }
     ],
-    "letters": "<regex character-class letters, e.g. A-Za-z plus the language's own letters>",
+    "letters": "<regex character class of the alphabet, e.g. A-Za-z plus the language's own letters>",
     "punctuation": " .,;:!?'’()-–",
     "no_digits": true,
     "min_words": 3,
@@ -44,7 +31,7 @@
     "held_out": {"validation": 150, "test": 150, "min_words": 6, "seed": 1}
   },
 
-  "teacher": {"kind": "voxcpm2", "mode": "ultimate", "cfg": 2.0, "steps": 25, "streams_per_gpu": 2},
+  "teacher": {"kind": "voxcpm2", "mode": "ultimate", "cfg": 2.0, "steps": 25, "streams_per_gpu": "auto", "gb_per_stream": 7},
 
   "whisper": {
     "model": "openai/whisper-large-v3",
@@ -55,54 +42,47 @@
 
   "voices": [
     {
-      "id": "XX1",
+      "id": "M1",
       "label": "male, invented",
       "kind": "design",
       "f0_hz": [70, 170],
       "descriptions": {
-        "calm40": "<A calm man in his forties, clear and warm voice, speaking at a natural, steady pace>",
+        "calm": "<A calm man in his forties, clear and warm voice, speaking at a natural, steady pace>",
         "narrator": "<A professional male narrator, deep and clear voice, reading at a relaxed pace>"
       }
     },
     {
-      "id": "XX2",
+      "id": "F1",
       "label": "female, invented",
       "kind": "design",
       "f0_hz": [150, 300],
       "descriptions": {
-        "warm30": "<A warm woman in her thirties, clear and friendly voice, speaking at a natural, steady pace>",
-        "news40": "<A calm woman in her forties, clear and neutral voice, reading the news at a steady pace>"
+        "warm": "<A warm woman in her thirties, clear and friendly voice, speaking at a natural, steady pace>",
+        "news": "<A calm woman in her forties, clear and neutral voice, reading the news at a steady pace>"
       }
     }
   ],
   "_clone_voice_example": {
     "_comment": "move into `voices` to clone a recording you may use; `text` must be the clip's exact transcript",
-    "id": "XX3",
-    "label": "cloned from <dataset, licence>",
+    "id": "C1",
+    "label": "cloned from <source, licence>",
     "kind": "clone",
     "reference": {"audio": "/inputs/<path/to/clip>.wav", "text": "<exact transcript of the clip>"}
   },
 
   "design": {
-    "sentences": ["<a natural sentence of 10-15 words in the language>", "<another, with different sounds>"],
+    "sentences": ["<a natural sentence of 10-15 words in the language>", "<another one, with different sounds>"],
     "seeds": [11, 22, 33, 44],
     "shortlist": 3
   },
 
   "gate": {"clips": 120, "max_cer": 0.08, "min_p808": 3.3},
 
-  "train": {
-    "stage1_steps": 100000,
-    "total_steps": 220000,
-    "gan_start": 8000,
-    "batch_frames": 9000,
-    "max_batch": 32,
-    "texture": 20,
-    "texture_low_hz": 1000,
-    "vocos_mel_loss": 10.0
-  },
+  "train": {"steps": 104000, "gan_start": 8000, "extra_args": []},
 
-  "vocoder": {"init": null, "base_steps": 100000, "fit_steps": 20000, "pair_smooth": 9},
+  "extras": {"trim_edges": true, "neural_vocoder": false, "texture": false},
+
+  "vocoder": {"base_steps": 100000, "fit_steps": 20000, "pair_smooth": 9},
 
   "eval": {"clips": 120, "probes": null, "baseline": null}
 }

@@ -5,7 +5,7 @@
 
 Every source is downloaded once into <out>/sources/ and must match its sha256. A sentence is kept when it
   * has no digits (the teacher reads numbers its own way and Whisper writes digits back, so neither the
-    filter nor the alignment could check them; the language kit's frontend reads numbers at inference);
+    filter nor the alignment could check them; eSpeak or the custom frontend reads numbers at inference);
   * has only the configured letters and punctuation, min_words..max_words words, at most max_chars characters;
   * is not a duplicate (after lowercasing and dropping punctuation) and not in an `exclude` file (jsonl rows
     with `text`, e.g. the texts of an evaluation set that must stay unseen).

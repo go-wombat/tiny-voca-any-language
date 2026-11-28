@@ -6,7 +6,7 @@ Teacher image, GPU:
         --reference-audio /state/xx/voices/XX1.wav --reference-text "..." --shard 0/4 --subtype PCM_16
 Modes (VoxCPM2 model card names):
   ultimate  the reference audio and its transcript as the prompt to continue, and the audio as reference
-            (the best setting in the Danish bake-off: lowest Whisper CER, natural pace);
+            (in a comparison of the modes it had the lowest Whisper CER and a natural pace);
   clone     the reference audio for the timbre only.
 Rows i with i % N == K of --set are rendered (--shard K/N), each with seed --seed + i. Output: 24 kHz
 <output>/wav/<id>.wav, <output>/clips.jsonl (one row per finished clip; a restart skips those ids) and, at

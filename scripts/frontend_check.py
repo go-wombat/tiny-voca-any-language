@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Drop sentences the language's frontend cannot read, before any teacher time is spent on them.
 
-Runs in the language kit image (tiny_voca with the language profile):
-    python scripts/frontend_check.py --config /opt/kit/config.xx.json --texts /state/xx/texts/texts.jsonl \
-        --splits /state/xx/texts/splits.json
+Engine image, with the language profile registered (scripts/tv.py):
+    TV_PROFILE=/state/xx/profile.json python scripts/tv.py scripts/frontend_check.py --config /state/xx/config.json \
+        --texts /state/xx/texts/texts.jsonl --splits /state/xx/texts/splits.json
 A sentence is dropped when the frontend reports unknown symbols or more tokens than the model takes
 (config max_tokens). texts.jsonl and splits.json are rewritten in place; the dropped rows go to
 frontend_rejected.jsonl and the counts are added to summary.json, all next to texts.jsonl.
@@ -53,7 +53,8 @@ def main():
     (folder / "summary.json").write_text(json.dumps(summary, ensure_ascii=False))
     print(json.dumps(summary, ensure_ascii=False))
     if len(kept) < 0.9 * len(rows):
-        print(f"warning: the frontend rejected {len(rows) - len(kept)} of {len(rows)} sentences; check the kit", file=sys.stderr)
+        print(f"warning: the frontend rejected {len(rows) - len(kept)} of {len(rows)} sentences; see profile_report.json",
+              file=sys.stderr)
 
 
 if __name__ == "__main__":

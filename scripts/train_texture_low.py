@@ -2,9 +2,9 @@
 
 The texture loss (``--texture W``) matches the amount of frame-to-frame change of the Vocos log-mel
 per band and utterance. Upstream hard-codes its bands to centres >= 2 kHz
-(TrainingSystem.texture_bands, low_hz=2000). In the Danish port, vowel motion then reached -3% / -6%
+(TrainingSystem.texture_bands, low_hz=2000). Measured on an earlier port: vowel motion reached -3% / -6%
 of the real speaker at 2-4 / 4-8 kHz, but 1-2 kHz stayed 10% short; from 1 kHz it closed. This wrapper
-moves the start of the band without changing the kit. All arguments go to tiny_voca.train unchanged:
+moves the start of the band without changing tiny-voca. All arguments go to tiny_voca.train unchanged:
 
     TEXTURE_LOW_HZ=1000 python scripts/train_texture_low.py --texture 20 ...
 """

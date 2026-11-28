@@ -3,8 +3,8 @@
 Free-running TTS marks every vowel frame voiced (TinyVoca.synthesize voiced_vowels; training
 targets do the same). The decoder, the source-filter and the neural vocoder's pulse gate all
 see those flags. tiny_voca.vocoder_pairs and train_vocoder use the recorded voicing instead,
-where a real speaker leaves many vowel frames unvoiced (creak/breath; about 26% in the Danish
-port). Teacher-forced tests there: forcing those frames voiced raised 1-2 kHz locking 0.53 -> 0.58,
+where a real speaker leaves many vowel frames unvoiced (creak/breath; about 26% in one
+measured case). Teacher-forced tests there: forcing those frames voiced raised 1-2 kHz locking 0.53 -> 0.58,
 the whole gap to TTS.
 
 Here, for every clip:
@@ -16,8 +16,8 @@ Here, for every clip:
     pairs.jsonl points at it, so train_vocoder's pulse gate sees TTS voicing on both paired
     and real-spectrogram crops.
 
-Usage (language kit image, GPU or CPU):
-  python scripts/make_pairs.py --checkpoint /state/xx/runs/main/voice/inference.pt \
+Usage (engine image via tv.py, GPU or CPU):
+  TV_PROFILE=/state/xx/profile.json python scripts/tv.py scripts/make_pairs.py --checkpoint /state/xx/runs/main/voice/inference.pt \
       --annotations /state/xx/align/annotations/train.jsonl --output /state/xx/runs/main/pairs --device cuda
 Resumable: ids already in <output>/pairs.jsonl are skipped.
 """

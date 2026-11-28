@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Run a tiny-voca command with this language's profile registered. Engine image.
+
+    TV_PROFILE=/state/xx/profile.json python scripts/tv.py -m tiny_voca.train --train ...
+    TV_PROFILE=/state/xx/profile.json python scripts/tv.py scripts/render_set.py --checkpoint ...
+
+tiny-voca (the tiny-voca-it fork pinned in docker/Dockerfile.engine) looks a language up in
+`tiny_voca.languages.PROFILES` when it needs it. This launcher builds a `LanguageProfile` from the JSON that
+`make_profile.py` wrote, adds it to that table, and then runs the module or script. Nothing in the fork is
+edited, and the same launcher with the same JSON is all a user needs to run the trained model.
+
+If the profile names a custom frontend (`frontend.module`: a Python file with `words(text, voice)` returning
+words as lists of `(phone, stress)` pairs, the shape of `tiny_voca.text.espeak_words`), it replaces eSpeak
+for this process. The profile's voice field then reads `custom:<file>:<sha256 prefix>`; it is part of the
+profile identity, so a model trained with one frontend refuses another.
+
+Also turns off numba's on-disk cache: several processes writing librosa's cache at once corrupt it and the
+next process segfaults (BrokenProcessPool). Compiling in memory gives identical results.
+"""
+import hashlib
+import importlib.util
+import json
+import os
+import runpy
+import sys
+from pathlib import Path
+from types import MappingProxyType
+
+import numba
+
+
+def _without_cache(decorator):
+    def wrapped(*args, **kwargs):
+        kwargs.pop("cache", None)
+        return decorator(*args, **kwargs)
+    return wrapped
+
+
+for _name in ("jit", "njit", "vectorize", "guvectorize", "stencil"):
+    if hasattr(numba, _name):
+        setattr(numba, _name, _without_cache(getattr(numba, _name)))
+
+
+def load_frontend(path):
+    spec = importlib.util.spec_from_file_location("tv_custom_frontend", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def register(path):
+    """Add the profile in `path` to tiny_voca's profile table; returns it."""
+    from tiny_voca import languages, text
+    p = json.loads(Path(path).read_text(encoding="utf-8"))
+    frontend = p.get("frontend") or {}
+    if frontend.get("module"):
+        module_path = Path(frontend["module"])
+        digest = hashlib.sha256(module_path.read_bytes()).hexdigest()
+        if not p["espeak_voice"].endswith(digest[:16]):
+            raise SystemExit(f"frontend module {module_path} changed since the profile was made")
+        custom = load_frontend(module_path)
+        text.espeak_words = lambda piece, voice=None: custom.words(piece, frontend.get("voice"))
+    profile = languages.LanguageProfile(
+        language=p["language"], locale=p["locale"], version=p["version"], espeak_voice=p["espeak_voice"],
+        consonants=tuple(p["consonants"]), vowels=tuple(p["vowels"]), voiceless=frozenset(p["voiceless"]),
+        fricatives=frozenset(p["fricatives"]), abbreviations=frozenset(p.get("abbreviations", [])),
+        canonical_map=MappingProxyType({k: tuple(v) for k, v in p.get("canonical_map", {}).items()}),
+        expansions=MappingProxyType(p.get("expansions", {})),
+        aligner_labels=MappingProxyType(p.get("aligner_labels", {})),
+        default_asr_language=p.get("asr_language", p["language"]),
+        closure_consonants=frozenset(p.get("closure_consonants", [])))
+    if profile.language == "en":
+        raise SystemExit("English is tiny-voca's own legacy profile; use upstream tiny-voca for English")
+    languages.PROFILES = MappingProxyType({**languages.PROFILES, profile.language: profile})
+    return profile
+
+
+def main():
+    if len(sys.argv) < 2:
+        raise SystemExit(__doc__)
+    if os.environ.get("TV_PROFILE"):
+        register(os.environ["TV_PROFILE"])
+    if sys.argv[1] == "-m":
+        module = sys.argv[2]
+        sys.argv = [module] + sys.argv[3:]
+        runpy.run_module(module, run_name="__main__", alter_sys=True)
+    else:
+        script = sys.argv[1]
+        sys.argv = sys.argv[1:]
+        sys.path.insert(0, str(Path(script).resolve().parent))
+        runpy.run_path(script, run_name="__main__")
+
+
+if __name__ == "__main__":
+    main()
