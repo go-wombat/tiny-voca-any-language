@@ -355,6 +355,9 @@ class Recipe:
                                     *[f"{v}/align/raw-annotations/{s}.jsonl" for s in ("train", "validation", "test")],
                                     "--config", f"{v}/config.json", "--output", f"{v}/dataset/trim"], None, "align")
                 done("trim")
+            if (a / "raw-features").exists():   # only needed to find the edges; ~0.6 MB per clip
+                shutil.rmtree(a / "raw-features")
+                log("align: removed the untrimmed features (trimming is done)")
             if todo("features"):
                 self.features(f"{v}/dataset/trim", f"{v}/align/features"); done("features")
             if todo("annotations"):

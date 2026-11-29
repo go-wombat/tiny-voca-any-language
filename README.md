@@ -42,7 +42,8 @@ texts ─► profile ─► design ─► pick ─► gate ─► render ─► 
   - VoxCPM2 needs about 7 GB of GPU memory per stream; OmniVoice renders a batch of sentences at a time.
   - Training fits in 12 GB.
 - Python 3.10+ on the host for the driver (standard library only).
-- About 40 GB of disk per language for two voices.
+- About 40 GB of disk per language for two voices and ~20,000 sentences (features take ~0.6 MB per clip; the
+  untrimmed ones are deleted once trimming is done).
 - A language that the teacher speaks and that eSpeak NG supports.
   - [OmniVoice](https://huggingface.co/k2-fsa/OmniVoice) (`teacher.kind: "omnivoice"`) speaks more than 600
     languages. It clones a recording; its voice design is trained on Chinese and English only, so an invented
