@@ -95,7 +95,20 @@ def register(path):
     if profile.language == "en":
         raise SystemExit("English is tiny-voca's own legacy profile; use upstream tiny-voca for English")
     languages.PROFILES = MappingProxyType({**languages.PROFILES, profile.language: profile})
+    register_alignment(profile.language, p.get("alignment") or {})
     return profile
+
+
+def register_alignment(language, settings):
+    """tiny_voca.align keeps two alignment settings per language, for en and it only:
+    - the phone onset relative to its first emission frame: -0.019 s for both, a property of the recogniser
+      rather than of a language, so it is the default here;
+    - the closure shift (dB drop that moves a stop's start back over the vowel's tail), an Italian fix for
+      geminate stops; None (off, as for English) by default.
+    A language config's `alignment` ({"onset_offset": ..., "closure_drop_db": ...}) overrides them."""
+    from tiny_voca import align
+    align.ONSET_OFFSET.setdefault(language, settings.get("onset_offset", -0.019))
+    align.CLOSURE_DROP_DB.setdefault(language, settings.get("closure_drop_db"))
 
 
 def main():

@@ -156,7 +156,8 @@ def main():
         "closure_consonants": sorted(ph for ph in inventory if classes[ph]["closure"]),
         "canonical_map": merges, "aligner_labels": labels, "asr_language": c["whisper"]["language"],
         "abbreviations": f.get("abbreviations", []), "expansions": f.get("expansions", {}),
-        "frontend": {"module": module, "voice": voice} if module else None, "numbers": numbers}
+        "frontend": {"module": module, "voice": voice} if module else None, "numbers": numbers,
+        "alignment": c.get("alignment", {})}   # optional overrides, scripts/tv.py register_alignment
     (a.out / "profile.json").write_text(json.dumps(profile, indent=1, ensure_ascii=False), encoding="utf-8")
     report = {"sentences": len(sentences), "phone_counts": dict(counts.most_common()), "inventory": len(inventory),
               "merged_rare": merges, "unknown": unknown, "unclassified": [ph for ph in inventory if not classes[ph]["known"]],

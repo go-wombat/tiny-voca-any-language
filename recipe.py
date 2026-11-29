@@ -45,7 +45,6 @@ RUN_STAGES = {"train", "vocoder", "eval", "listen", "export"}
 S = "/opt/recipe/scripts"
 TEACHERS = {"voxcpm2": ("teacher", "teacher_voxcpm.py"),              # teacher.kind -> (compose service, script)
             "omnivoice": ("teacher-omnivoice", "teacher_omnivoice.py")}
-ALIGNER_REVISION = "ae45363bf3413b374fecd9dc8bc1df0e24c3b7f4"   # facebook/wav2vec2-lv-60-espeak-cv-ft, as in the engine image
 
 
 def now():
@@ -332,9 +331,9 @@ class Recipe:
                     raise SystemExit(f"features {split} failed three times (see logs/align.log)")
 
     def annotate(self, features, out, label):
-        revision = self.c.get("frontend", {}).get("aligner_revision", ALIGNER_REVISION)
+        # The recogniser's revision is the one the engine image pins (its cache's "main" ref); annotate records it.
         self.tv(["-m", "tiny_voca.annotate", "--features", features, "--output", out, "--config", f"{self.v}/config.json",
-                 "--dataset-revision", f"synthetic-{self.lang}-{label}", "--aligner-revision", revision, "--device", "cuda"],
+                 "--dataset-revision", f"synthetic-{self.lang}-{label}", "--device", "cuda"],
                 self.need_gpu("align")[0], "align")
 
     def align(self):
