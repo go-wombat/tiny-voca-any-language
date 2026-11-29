@@ -167,7 +167,8 @@ class Recipe:
     def whisper_args(self):
         w, numbers = self.c["whisper"], self.c.get("frontend", {}).get("numbers")
         return (["--language", w["language"], "--model", w.get("model", "openai/whisper-large-v3"), "--revision", w["revision"]]
-                + (["--numbers", json.dumps(numbers)] if numbers else []))
+                + (["--numbers", json.dumps(numbers)] if numbers else [])
+                + (["--symbols", json.dumps(w["symbols"], ensure_ascii=False)] if w.get("symbols") else []))
 
     def streams(self):
         """(gpu, slot) pairs for the teacher: `streams_per_gpu`, or "auto" = GPU memory // `gb_per_stream`."""

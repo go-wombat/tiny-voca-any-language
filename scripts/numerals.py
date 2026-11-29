@@ -15,6 +15,18 @@ import re
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 
 
+def whisper_digits(text, decimal=".", symbols=None):
+    """Whisper's way of writing numbers, made comparable with the spelled-out reference (hypotheses only):
+    digit groups split by a space ("477 789", also no-break and thin spaces) are joined; with decimal ",", a
+    point followed by one or two digits ("76.12") is a decimal point; `symbols` ({"%": "percent"}) become words."""
+    text = re.sub(r"(?<=\d)[ \u00a0\u202f](?=\d{3}(?!\d))", "", text)
+    if decimal == ",":
+        text = re.sub(r"(?<=\d)\.(?=\d{1,2}(?!\d))", ",", text)
+    for symbol, word in (symbols or {}).items():
+        text = text.replace(symbol, f" {word} ")
+    return text
+
+
 def expand_numbers(text, lang, decimal="."):
     from num2words import num2words
     thousands = "." if decimal == "," else ","

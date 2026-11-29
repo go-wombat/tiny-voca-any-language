@@ -21,7 +21,7 @@ import torch
 from transformers import WhisperForConditionalGeneration, WhisperProcessor
 
 from metrics import cer, corpus_rates, normalize, wer
-from numerals import expand_numbers
+from numerals import expand_numbers, whisper_digits
 
 SR = 16000
 
@@ -44,10 +44,13 @@ def main():
     p.add_argument("--model", default="openai/whisper-large-v3")
     p.add_argument("--revision", required=True)
     p.add_argument("--numbers", help='JSON {"lang": num2words code, "decimal": ...}: spell out digits before scoring')
+    p.add_argument("--symbols", help='JSON {"%%": "<word>", ...}: symbols Whisper writes for words (whisper.symbols)')
     p.add_argument("--batch", type=int, default=16)
     a = p.parse_args()
     numbers = json.loads(a.numbers) if a.numbers else None
     spell = (lambda t: expand_numbers(t, numbers["lang"], numbers.get("decimal", "."))) if numbers else (lambda t: t)
+    symbols = json.loads(a.symbols) if a.symbols else {}
+    heard = lambda t: spell(whisper_digits(t, (numbers or {}).get("decimal", "."), symbols))   # Whisper's output
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
     processor = WhisperProcessor.from_pretrained(a.model, revision=a.revision)
@@ -67,7 +70,7 @@ def main():
             with torch.inference_mode():
                 ids = model.generate(feats, language=a.language, task="transcribe", num_beams=1, max_new_tokens=200)
             for (clip_id, _, reference), hypothesis in zip(chunk, processor.batch_decode(ids, skip_special_tokens=True)):
-                ref, hyp = normalize(spell(reference)), normalize(spell(hypothesis))
+                ref, hyp = normalize(spell(reference)), normalize(heard(hypothesis))
                 rows.append({"id": clip_id, "reference": ref, "hypothesis": hyp, "cer": cer(ref, hyp), "wer": wer(ref, hyp)})
         total_cer, total_wer = corpus_rates([(r["reference"], r["hypothesis"]) for r in rows])
         report["groups"][label] = {"clips": len(rows), "cer": total_cer, "wer": total_wer, "rows": rows}

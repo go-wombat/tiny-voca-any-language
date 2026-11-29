@@ -105,7 +105,7 @@ that a plain cardinal reading gets wrong.
 | `templates` | `frames`: sentences written in the language with slots `{int}` `{big}` `{year}` `{decimal}` `{month}`. Write currency and units as words. Also `months` (words), `count`, `seed`. Training data only. |
 | `texts` | `sources` (url, sha256, licence), `letters` (regex character class), length limits, `exclude` (jsonl files whose texts must stay unseen), `held_out` (counts and seed). |
 | `teacher` | `kind`: `voxcpm2` (default) or `omnivoice`. VoxCPM2: `mode` (`ultimate`: reference audio + its transcript as prompt, or `clone`), `cfg`, `steps`. OmniVoice: `language` (default: `language`), `steps` (32), `guidance` (2.0), `batch` (8). Both: `streams_per_gpu` (`auto` = GPU memory / `gb_per_stream`). |
-| `whisper` | Model, pinned revision, Whisper language code, `max_cer` for keeping a clip. |
+| `whisper` | Model, pinned revision, Whisper language code, `max_cer` for keeping a clip, optional `symbols`: what Whisper writes as a symbol and the word the sentences use (`{"%": "percent"}`), so a correct clip is not dropped for it. |
 | `voices` | `id`. `kind`: `design` (with `descriptions` and an expected `f0_hz` range for the pitch check) or `clone` (with `reference.audio` and its exact `reference.text`). |
 | `design` | The sentences every candidate speaks, the seeds, the shortlist size. |
 | `gate` | How many held-out sentences, and the CER and P808 limits. |

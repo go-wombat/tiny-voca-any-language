@@ -7,7 +7,8 @@ Whisper service (GPU, fp16), one process per card:
 Reads <root>/shard-*/clips.jsonl (audio in <shard>/wav/<id>.wav) and appends one row per clip: id, shard
 folder, normalised reference and hypothesis, CER, audio seconds. A retried clip is another shard folder with
 the same id, so a row is identified by (folder, id); rows already in --out are skipped. With --numbers,
-digits in Whisper's output are spelled out like the reference. Greedy decoding with the language forced;
+digits in Whisper's output are spelled out like the reference (after numerals.whisper_digits: "477 789",
+"76.12", and --symbols such as "%"). Greedy decoding with the language forced;
 for filtering, not for published numbers (whisper_score.py is the evaluation).
 """
 import argparse
@@ -19,7 +20,7 @@ import torch
 from transformers import WhisperForConditionalGeneration, WhisperProcessor
 
 from metrics import cer, normalize
-from numerals import expand_numbers
+from numerals import expand_numbers, whisper_digits
 
 SR = 16000
 
@@ -33,10 +34,13 @@ def main():
     p.add_argument("--model", default="openai/whisper-large-v3")
     p.add_argument("--revision", required=True)
     p.add_argument("--numbers", help='JSON {"lang": num2words code, "decimal": ...}: spell out digits before scoring')
+    p.add_argument("--symbols", help='JSON {"%%": "<word>", ...}: symbols Whisper writes for words (whisper.symbols)')
     p.add_argument("--batch", type=int, default=16)
     a = p.parse_args()
     numbers = json.loads(a.numbers) if a.numbers else None
     spell = (lambda t: expand_numbers(t, numbers["lang"], numbers.get("decimal", "."))) if numbers else (lambda t: t)
+    symbols = json.loads(a.symbols) if a.symbols else {}
+    heard = lambda t: spell(whisper_digits(t, (numbers or {}).get("decimal", "."), symbols))   # Whisper's output
     clips = []
     for log in sorted(a.root.glob("shard-*/clips.jsonl")):
         clips += [(log.parent, json.loads(line)) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -59,7 +63,7 @@ def main():
             with torch.inference_mode():
                 ids = model.generate(feats, language=a.language, task="transcribe", num_beams=1, max_new_tokens=200)
             for (d, c), hyp in zip(chunk, processor.batch_decode(ids, skip_special_tokens=True)):
-                ref, hyp = normalize(spell(c.get("read") or c["text"])), normalize(spell(hyp))
+                ref, hyp = normalize(spell(c.get("read") or c["text"])), normalize(heard(hyp))
                 out.write(json.dumps({"id": c["id"], "dir": str(d), "reference": ref, "hypothesis": hyp,
                                       "cer": cer(ref, hyp), "audio_seconds": c["audio_seconds"]}, ensure_ascii=False) + "\n")
             out.flush()
