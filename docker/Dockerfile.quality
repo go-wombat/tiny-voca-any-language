@@ -3,7 +3,10 @@
 #   - UTMOS22 strong (naturalness MOS predictor): tarepan/SpeechMOS via torch.hub
 #   - librosa (pYIN pitch), scipy (pulse locking), soundfile
 # Neither MOS model is trained on most languages: use them to compare systems on the same sentences.
-FROM python:3.12-slim
+# BASE: an image you already have with Python 3.12 and torch 2.8, to share its layers (README, "Building").
+ARG BASE=python:3.12-slim
+FROM ${BASE}
+ENV HF_HUB_OFFLINE=0
 
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates libsndfile1 \
     && rm -rf /var/lib/apt/lists/*

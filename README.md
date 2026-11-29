@@ -9,8 +9,8 @@ The English tiny-voca was made from synthetic speech:
 3. Whisper dropped the clips it could not read back;
 4. the tiny model was trained from scratch on the rest.
 
-This recipe does the same for any language. The teacher is a large open multilingual TTS model (VoxCPM2 by
-default). The language's sounds come from eSpeak NG, and the sound inventory is built automatically. Everything
+This recipe does the same for any language. The teacher is a large open multilingual TTS model: VoxCPM2 (30
+languages, voice design and cloning) or OmniVoice (600+ languages, cloning). The language's sounds come from eSpeak NG, and the sound inventory is built automatically. Everything
 runs in Docker. A language is one JSON file.
 
 ## How it works
@@ -39,15 +39,19 @@ texts ─► profile ─► design ─► pick ─► gate ─► render ─► 
 ## What you need
 
 - Linux with Docker and the NVIDIA container runtime, and at least one NVIDIA GPU.
-  - The teacher needs about 7 GB of GPU memory per stream.
+  - VoxCPM2 needs about 7 GB of GPU memory per stream; OmniVoice renders a batch of sentences at a time.
   - Training fits in 12 GB.
 - Python 3.10+ on the host for the driver (standard library only).
 - About 40 GB of disk per language for two voices.
 - A language that the teacher speaks and that eSpeak NG supports.
-  - VoxCPM2 speaks Arabic, Burmese, Chinese, Danish, Dutch, English, Finnish, French, German, Greek, Hebrew,
+  - [OmniVoice](https://huggingface.co/k2-fsa/OmniVoice) (`teacher.kind: "omnivoice"`) speaks more than 600
+    languages. It clones a recording; its voice design is trained on Chinese and English only, so an invented
+    voice is designed with VoxCPM2 (`design`, `pick`, `choose`) in a language VoxCPM2 speaks, or you clone a
+    recording you may use.
+  - VoxCPM2 (`teacher.kind: "voxcpm2"`, the default) speaks Arabic, Burmese, Chinese, Danish, Dutch, English, Finnish, French, German, Greek, Hebrew,
     Hindi, Indonesian, Italian, Japanese, Khmer, Korean, Lao, Malay, Norwegian, Polish, Portuguese, Russian,
     Spanish, Swahili, Swedish, Tagalog, Thai, Turkish and Vietnamese.
-  - For other languages, add a teacher (see "Other teachers") or a custom frontend (docs/frontends.md).
+  - Where eSpeak NG is weak (lexical stress, for example), write a custom frontend (docs/frontends.md).
 
 ## Run
 
@@ -72,6 +76,13 @@ python3 recipe.py my-language.json status
   frontend.
 - `docker compose build --build-arg TORCH_INDEX=<url>` picks the torch wheels for another CUDA version.
 
+### Building
+
+`docker compose build` builds every image from `python:3.12-slim`, about 30 GB in all, most of it torch and CUDA.
+If you already have an image with Python 3.12 and torch 2.8, pass it as `--build-arg BASE=<image>`: pip finds
+the packages it already holds and the new images are thin layers on top of it. Build `teacher-omnivoice` only if
+a config uses it (`docker compose build engine teacher whisper quality` otherwise).
+
 ## How numbers are read
 
 As in upstream's dataset, number sentences come from templates. The digits are spelled out by `num2words`
@@ -93,7 +104,7 @@ that a plain cardinal reading gets wrong.
 | `frontend` | `voice` (eSpeak NG voice), `locale`, `min_count` (fewest occurrences for a phone of its own), `max_merge_distance`, `numbers` (num2words language code and decimal separator), optional `abbreviations`/`expansions`, optional `module` (docs/frontends.md). |
 | `templates` | `frames`: sentences written in the language with slots `{int}` `{big}` `{year}` `{decimal}` `{month}`. Write currency and units as words. Also `months` (words), `count`, `seed`. Training data only. |
 | `texts` | `sources` (url, sha256, licence), `letters` (regex character class), length limits, `exclude` (jsonl files whose texts must stay unseen), `held_out` (counts and seed). |
-| `teacher` | `mode`: `ultimate` (reference audio + its transcript as prompt) or `clone`. Also `cfg`, `steps`, `streams_per_gpu` (`auto` = GPU memory / `gb_per_stream`). |
+| `teacher` | `kind`: `voxcpm2` (default) or `omnivoice`. VoxCPM2: `mode` (`ultimate`: reference audio + its transcript as prompt, or `clone`), `cfg`, `steps`. OmniVoice: `language` (default: `language`), `steps` (32), `guidance` (2.0), `batch` (8). Both: `streams_per_gpu` (`auto` = GPU memory / `gb_per_stream`). |
 | `whisper` | Model, pinned revision, Whisper language code, `max_cer` for keeping a clip. |
 | `voices` | `id`. `kind`: `design` (with `descriptions` and an expected `f0_hz` range for the pitch check) or `clone` (with `reference.audio` and its exact `reference.text`). |
 | `design` | The sentences every candidate speaks, the seeds, the shortlist size. |
@@ -122,12 +133,15 @@ with `RUN=<name>` against the base on the same data, and keep it only if `eval` 
 
 ## Other teachers
 
-`scripts/teacher_voxcpm.py` and `scripts/voice_design.py` are the teacher's only contact points.
+`scripts/teacher_voxcpm.py`, `scripts/teacher_omnivoice.py` and `scripts/voice_design.py` are the teachers'
+only contact points.
 - A teacher script takes `--set` (jsonl with `id`, `text`), `--output`, `--reference-audio`, `--reference-text`,
   `--shard K/N` and `--subtype`.
+- It reads each row's `read` when there is one (digits spelled out, a custom frontend's stress marks), else `text`.
 - It writes 24 kHz mono `wav/<id>.wav`, `clips.jsonl` (one row per finished clip, so it can resume) and
   `render.json`.
-- Add a Dockerfile and a compose service for it, then point `recipe.py`'s teacher service at it.
+- Add a Dockerfile, a compose service and an entry in `recipe.py`'s `TEACHERS` (`teacher.kind` -> service,
+  script), and its arguments in `teacher_args`.
 - Read the licence first: some models forbid training speech models on their output.
 
 ## Credits and licences
@@ -137,7 +151,8 @@ with `RUN=<name>` against the base on the same data, and keep it only if `eval` 
 - [tiny-voca-it](https://github.com/carbogninalberto/tiny-voca-it), the engine pinned in `docker/Dockerfile.engine`,
   which adds language profiles, the neural vocoder and the texture loss: Apache-2.0.
 - [Hugging Face jobs-recipes](https://github.com/davanstrien/jobs-recipes) for the staged, resumable layout.
-- VoxCPM2: Apache-2.0. Whisper large-v3: Apache-2.0.
+- VoxCPM2 (openbmb): Apache-2.0. [OmniVoice](https://github.com/k2-fsa/OmniVoice) (k2-fsa): Apache-2.0. Whisper
+  large-v3: Apache-2.0.
 - eSpeak NG: GPL-3.0, run as a separate program, not bundled with models.
 - panphon: MIT. num2words: LGPL-2.1, used as a library in the containers. DNSMOS via torchmetrics. UTMOS22 via
   [SpeechMOS](https://github.com/tarepan/SpeechMOS).

@@ -1,7 +1,9 @@
 # Containers for recipe.py, which sets STATE_ROOT, INPUTS_ROOT, UID and GID; run recipe.py, not compose directly.
 # In every container: /opt/recipe = this repository (read-only), /state = STATE_ROOT (outputs and shared caches),
 # /inputs = INPUTS_ROOT (read-only files a language config refers to, e.g. a recording to clone).
-# Build once: docker compose build   (TORCH_INDEX build arg for another CUDA version or CPU, see the Dockerfiles)
+# Build once: docker compose build   (TORCH_INDEX build arg for another CUDA version or CPU, see the Dockerfiles;
+# BASE build arg to share the layers of an image you already have, README "Building").
+# ENGINE_IMAGE: an engine image extended for a custom frontend (FROM tiny-voca-recipe-engine:1), docs/frontends.md.
 name: tiny-voca-recipe
 
 x-gpu: &gpu
@@ -26,7 +28,7 @@ services:
   # tiny-voca (tiny-voca-it fork) + eSpeak NG + aligner: profile, features, alignment, training, export.
   engine:
     <<: [*common, *gpu]
-    image: tiny-voca-recipe-engine:1
+    image: ${ENGINE_IMAGE:-tiny-voca-recipe-engine:1}
     build:
       context: .
       dockerfile: docker/Dockerfile.engine
@@ -41,6 +43,19 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.voxcpm
+    environment:
+      NUMBA_CACHE_DIR: /tmp/numba
+
+  # Teacher (teacher.kind "omnivoice"): k2-fsa OmniVoice (Apache-2.0, 600+ languages), cloning only.
+  teacher-omnivoice:
+    <<: [*common, *gpu]
+    image: tiny-voca-recipe-omnivoice:1
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.omnivoice
+    environment:
+      HF_HOME: /state/shared/hf   # pinned weights downloaded at first use (teacher_omnivoice.py)
+      HF_HUB_OFFLINE: "0"
 
   # Whisper large-v3 in the teacher image (torch + transformers); weights cached in /state/shared/hf.
   whisper:
@@ -49,6 +64,7 @@ services:
     environment:
       HF_HOME: /state/shared/hf
       HF_HUB_OFFLINE: "0"
+      NUMBA_CACHE_DIR: /tmp/numba   # librosa compiles with numba; site-packages is not writable for your user
 
   # Sound scores (DNSMOS, UTMOS), pitch, pulse locking, listening files, text downloads (CPU).
   quality:

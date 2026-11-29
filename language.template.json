@@ -47,6 +47,7 @@
   },
 
   "teacher": {"kind": "voxcpm2", "mode": "ultimate", "cfg": 2.0, "steps": 25, "streams_per_gpu": "auto", "gb_per_stream": 7},
+  "_omnivoice_teacher_example": {"kind": "omnivoice", "steps": 32, "guidance": 2.0, "batch": 8, "streams_per_gpu": 1},
 
   "whisper": {
     "model": "openai/whisper-large-v3",

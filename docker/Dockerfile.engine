@@ -4,7 +4,10 @@
 # registers the profile that scripts/make_profile.py writes for each language.
 #   docker compose build engine                                  # CUDA 12.8 wheels (most NVIDIA GPUs from 2016 on)
 #   docker compose build --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu engine   # CPU only
-FROM python:3.12-slim
+# BASE: an image you already have with Python 3.12 and torch 2.8, to share its layers (README, "Building").
+ARG BASE=python:3.12-slim
+FROM ${BASE}
+ENV HF_HUB_OFFLINE=0
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates libsndfile1 espeak-ng \

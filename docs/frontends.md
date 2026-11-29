@@ -46,9 +46,16 @@ def words(text, voice):
     return [[("p", 0), ("ɾ", 0), ("i", 1)], ...]
 ```
 
+Optionally, the module also has `teacher_text(piece, voice)`: it returns the text piece as the teacher should read
+it, for example with the stress marks `words()` chose (а́). `frontend_check.py` then gives every sentence a `read`
+built from it, so the teacher speaks the stress the model learns. Use it only with a teacher that reads such
+marks without losing clarity: compare Whisper CER with and without them on a few sentences. Whisper scoring
+ignores U+0301 stress marks.
+
 It replaces eSpeak everywhere: in the profile, the alignment, training and inference. The profile records the
 file's sha256 in its voice field, so a model trained with it refuses any other frontend version. Any
-packages the module imports must be installed in the engine image (extend `docker/Dockerfile.engine`).
+packages the module imports must be in the engine image: build one `FROM tiny-voca-recipe-engine:1` with them
+(and any model files they need, so it runs offline) and set `ENGINE_IMAGE` to its name when you run the recipe.
 Reuse what exists for the language (a stress tool, a lexicon) instead of writing rules by hand.
 
 ## Running a trained model

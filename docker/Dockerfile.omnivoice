@@ -1,0 +1,17 @@
+# Teacher: k2-fsa/OmniVoice (Apache-2.0, 600+ languages), voice cloning. GPU. Its voice design is trained on
+# Chinese and English only, so invented voices still come from the VoxCPM2 `design` stage; OmniVoice then clones
+# the chosen sample. Versions as tested together; TORCH_INDEX: the torch wheel index for your CUDA.
+# BASE: an image you already have with Python 3.12 and torch 2.8, to share its layers (README, "Building").
+ARG BASE=python:3.12-slim
+FROM ${BASE}
+
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libsndfile1 ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cu128
+RUN pip install --no-cache-dir torch==2.8.0 torchaudio==2.8.0 --index-url ${TORCH_INDEX} \
+ && pip install --no-cache-dir omnivoice==0.2.1 transformers==5.24.1 accelerate==1.16.0 pyarrow==26.0.1 \
+        soundfile==0.14.0 num2words==0.5.14
+
+# Weights are not baked in (3 GB): the script downloads the pinned revision at first use into /state/shared/hf.
+ENV HOME=/tmp PYTHONUNBUFFERED=1 NUMBA_CACHE_DIR=/tmp/numba OMNIVOICE_MODEL=k2-fsa/OmniVoice OMNIVOICE_REVISION=3fc979d1cd72492cd679c5ac2611e0d7ac047ba1
+WORKDIR /state

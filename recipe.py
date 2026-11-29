@@ -43,6 +43,8 @@ STAGES = ["texts", "profile", "design", "pick", "gate", "render", "filter", "dat
           "eval", "listen", "export"]
 RUN_STAGES = {"train", "vocoder", "eval", "listen", "export"}
 S = "/opt/recipe/scripts"
+TEACHERS = {"voxcpm2": ("teacher", "teacher_voxcpm.py"),              # teacher.kind -> (compose service, script)
+            "omnivoice": ("teacher-omnivoice", "teacher_omnivoice.py")}
 ALIGNER_REVISION = "ae45363bf3413b374fecd9dc8bc1df0e24c3b7f4"   # facebook/wav2vec2-lv-60-espeak-cv-ft, as in the engine image
 
 
@@ -147,9 +149,20 @@ class Recipe:
         ref = self.reference(voice_id)
         if ref is None:
             raise SystemExit(f"voice {voice_id} has no reference: run `pick`, then `choose {voice_id} <candidate>`")
-        t = self.c["teacher"]
-        return ["--reference-audio", ref["audio"], "--reference-text", ref["text"], "--mode", t.get("mode", "ultimate"),
-                "--cfg", t.get("cfg", 2.0), "--steps", t.get("steps", 25)]
+        t, common = self.c["teacher"], ["--reference-audio", ref["audio"], "--reference-text", ref["text"]]
+        if t.get("kind", "voxcpm2") == "omnivoice":
+            return common + ["--language", t.get("language", self.lang), "--steps", t.get("steps", 32),
+                             "--guidance", t.get("guidance", 2.0), "--batch", t.get("batch", 8)]
+        return common + ["--mode", t.get("mode", "ultimate"), "--cfg", t.get("cfg", 2.0), "--steps", t.get("steps", 25)]
+
+    def teacher_job(self, sentences, output, voice_id, gpu, name, extra=()):
+        """Start the configured teacher (teacher.kind) on a jsonl of sentences for one voice."""
+        kind = self.c["teacher"].get("kind", "voxcpm2")
+        if kind not in TEACHERS:
+            raise SystemExit(f"teacher.kind {kind!r}: use one of {sorted(TEACHERS)}")
+        service, script = TEACHERS[kind]
+        return self.start(service, ["python", f"{S}/{script}", "--set", sentences, "--output", output, *extra,
+                                    *self.teacher_args(voice_id)], gpu, name)
 
     def whisper_args(self):
         w, numbers = self.c["whisper"], self.c.get("frontend", {}).get("numbers")
@@ -183,7 +196,7 @@ class Recipe:
                             "--texts", f"{self.v}/texts/texts.jsonl", "--out", self.v, "--workers", self.workers],
                  name="profile")
         self.tv([f"{S}/frontend_check.py", "--config", f"{self.v}/config.json", "--texts", f"{self.v}/texts/texts.jsonl",
-                 "--splits", f"{self.v}/texts/splits.json"], name="profile")
+                 "--splits", f"{self.v}/texts/splits.json", "--workers", self.workers], name="profile")
         report = json.loads((self.h / "profile_report.json").read_text())
         log(f"profile: {report['inventory']} phones, {len(report['merged_rare'])} rare ones merged, unknown "
             f"{report['unknown']}; texts {(self.h / 'texts' / 'summary.json').read_text().strip()}")
@@ -235,9 +248,8 @@ class Recipe:
         (self.h / "gate").mkdir(exist_ok=True)
         (self.h / "gate" / "sentences.jsonl").write_text(
             "".join(json.dumps(texts[i], ensure_ascii=False) + "\n" for i in test), encoding="utf-8")
-        self.wait(*[self.start("teacher", ["python", f"{S}/teacher_voxcpm.py", "--set", f"{self.v}/gate/sentences.jsonl",
-                                           "--output", f"{self.v}/gate/{vid}", *self.teacher_args(vid)],
-                               gpus[i % len(gpus)], f"gate-{vid}") for i, vid in enumerate(self.voices)])
+        self.wait(*[self.teacher_job(f"{self.v}/gate/sentences.jsonl", f"{self.v}/gate/{vid}", vid, gpus[i % len(gpus)],
+                                     f"gate-{vid}") for i, vid in enumerate(self.voices)])
         self.run("whisper", ["python", f"{S}/whisper_score.py", "--out", f"{self.v}/gate/asr.json", *self.whisper_args(),
                              *sum([["--group", f"{vid}={self.v}/gate/{vid}/render.json:wav"] for vid in self.voices], [])],
                  gpus[0], "gate")
@@ -259,9 +271,8 @@ class Recipe:
         self.need_gpu("render")
         slots = self.streams()
         for vid in self.voices:
-            self.wait(*[self.start("teacher", ["python", f"{S}/teacher_voxcpm.py", "--set", f"{self.v}/texts/texts.jsonl",
-                                               "--output", f"{self.v}/corpus/{vid}/shard-{n}", "--shard", f"{n}/{len(slots)}",
-                                               "--subtype", "PCM_16", *self.teacher_args(vid)], gpu, f"render-{vid}-{n}")
+            self.wait(*[self.teacher_job(f"{self.v}/texts/texts.jsonl", f"{self.v}/corpus/{vid}/shard-{n}", vid, gpu,
+                                         f"render-{vid}-{n}", ["--shard", f"{n}/{len(slots)}", "--subtype", "PCM_16"])
                         for n, (gpu, _) in enumerate(slots)])
             clips = sum(len(self.jsonl(p)) for p in (self.h / "corpus" / vid).glob("shard-*/clips.jsonl"))
             log(f"render {vid}: {clips} clips")
@@ -289,10 +300,10 @@ class Recipe:
                 (self.h / "corpus" / vid / "retry.jsonl").write_text(
                     "".join(json.dumps(texts[i], ensure_ascii=False) + "\n" for i in sorted(rejected) if i in texts),
                     encoding="utf-8")
-                self.wait(*[self.start("teacher", ["python", f"{S}/teacher_voxcpm.py", "--set", f"{self.v}/corpus/{vid}/retry.jsonl",
-                                                   "--output", f"{self.v}/corpus/{vid}/shard-r{n}", "--shard", f"{n}/{len(slots)}",
-                                                   "--seed", 1001234, "--subtype", "PCM_16", *self.teacher_args(vid)],
-                                       gpu, f"filter-retry-{vid}-{n}") for n, (gpu, _) in enumerate(slots)])
+                self.wait(*[self.teacher_job(f"{self.v}/corpus/{vid}/retry.jsonl", f"{self.v}/corpus/{vid}/shard-r{n}", vid,
+                                             gpu, f"filter-retry-{vid}-{n}",
+                                             ["--shard", f"{n}/{len(slots)}", "--seed", 1001234, "--subtype", "PCM_16"])
+                            for n, (gpu, _) in enumerate(slots)])
                 best = self.check_corpus(vid)
                 retried.touch()
                 log(f"filter {vid}: retried {len(rejected)} rejected clips; "

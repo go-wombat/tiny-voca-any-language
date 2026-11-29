@@ -2,7 +2,10 @@
 # `voxcpm` package on PyPI. GPU (TORCH_INDEX: the torch wheel index for your CUDA). build-essential: torch.compile
 # (inductor) needs a C compiler for the package's default `optimize=True`.
 # The same image runs Whisper (service `whisper`): torch + transformers + librosa are already in it.
-FROM python:3.12-slim
+# BASE: an image you already have with Python 3.12 and torch 2.8, to share its layers (README, "Building").
+ARG BASE=python:3.12-slim
+FROM ${BASE}
+ENV HF_HUB_OFFLINE=0
 
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libsndfile1 ffmpeg build-essential \
     && rm -rf /var/lib/apt/lists/*
@@ -11,7 +14,7 @@ RUN pip install --no-cache-dir torch==2.8.0 torchaudio==2.8.0 --index-url ${TORC
  && pip install --no-cache-dir voxcpm==2.0.3 torchcodec==0.7.0 soundfile==0.14.0 transformers==5.24.1 num2words==0.5.14
 
 # Weights fetched at build time into a read-only folder, pinned, so the teacher runs offline.
-ENV HOME=/opt/voxcpm/home PYTHONUNBUFFERED=1 HF_HOME=/opt/voxcpm/hf
+ENV HOME=/opt/voxcpm/home PYTHONUNBUFFERED=1 HF_HOME=/opt/voxcpm/hf NUMBA_CACHE_DIR=/tmp/numba
 ARG VOXCPM_MODEL=openbmb/VoxCPM2
 ARG VOXCPM_REVISION=7936080b41163874f38610f46f438e2c0757f9fd
 ENV VOXCPM_MODEL=${VOXCPM_MODEL} VOXCPM_REVISION=${VOXCPM_REVISION} VOXCPM_PATH=/opt/voxcpm/VoxCPM2

@@ -11,7 +11,8 @@ edited, and the same launcher with the same JSON is all a user needs to run the 
 
 If the profile names a custom frontend (`frontend.module`: a Python file with `words(text, voice)` returning
 words as lists of `(phone, stress)` pairs, the shape of `tiny_voca.text.espeak_words`), it replaces eSpeak
-for this process. The profile's voice field then reads `custom:<file>:<sha256 prefix>`; it is part of the
+for this process (and, if it has `teacher_text(piece, voice)`, frontend_check.py stores what the teacher should
+read). The profile's voice field then reads `custom:<file>:<sha256 prefix>`; it is part of the
 profile identity, so a model trained with one frontend refuses another.
 
 If the profile has `numbers` ({"lang": num2words code, "decimal": "," or "."}), digits are spelled out with
@@ -77,6 +78,7 @@ def register(path):
             raise SystemExit(f"frontend module {module_path} changed since the profile was made")
         custom = load_frontend(module_path)
         text.espeak_words = lambda piece, voice=None: custom.words(piece, frontend.get("voice"))
+        text.custom_frontend = (custom, frontend.get("voice"))   # frontend_check.py uses its optional teacher_text()
     expansions = dict(p.get("expansions", {}))
     if p.get("numbers"):
         patch_numbers(p["numbers"])

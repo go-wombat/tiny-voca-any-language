@@ -1,12 +1,16 @@
 """Text normalisation and error rates shared by whisper_check.py and whisper_score.py (standard library only).
 
-Normalisation: lowercase, hyphens and punctuation to spaces, spaces collapsed. It is language-neutral
+Normalisation: stress marks (U+0301) removed, lowercase, hyphens and punctuation to spaces, spaces collapsed. It is language-neutral
 (Unicode \\w), so it works for any script; numbers are not expanded (texts.py keeps sentences without digits).
 """
 import re
 
 
+STRESS_MARKS = str.maketrans("", "", "\u0301")   # a stress mark (а́) is not spelling: Whisper never writes it
+
+
 def normalize(text):
+    text = text.translate(STRESS_MARKS)
     text = re.sub(r"[^\w\s]", " ", text.lower().replace("-", " "))
     return re.sub(r"\s+", " ", text).strip()
 
