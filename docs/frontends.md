@@ -19,7 +19,12 @@ The recipe makes both without any language-specific code.
   phone. tiny-voca derives its masks and alignment checks from them.
 - **Alignment labels.** The forced aligner (`facebook/wav2vec2-lv-60-espeak-cv-ft`, pinned) was trained on
   eSpeak phones of many languages, so most phones are already its labels. A phone it lacks is aligned with
-  its closest label.
+  its closest label. The recogniser often writes a language's sound with another symbol than that language's
+  eSpeak voice does, though (Ukrainian "β", "ɪ", "t̪" are mostly heard as "v", "i", "t"), and annotate then
+  rejects most clips. So the `align` stage first calibrates the labels on the teacher's audio
+  (scripts/calibrate_aligner.py): the recogniser transcribes 400 clips freely, and each phone gets the label it
+  was heard as most often. On Ukrainian this took the accepted clips from 15% to 85%. The result is in
+  `<state>/<lang>/aligner_calibration.json`.
 
 Check `<state>/<lang>/profile_report.json` before rendering:
 - `unknown`: phones that will drop sentences;

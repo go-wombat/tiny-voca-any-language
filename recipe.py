@@ -332,8 +332,14 @@ class Recipe:
 
     def annotate(self, features, out, label):
         # The recogniser's revision is the one the engine image pins (its cache's "main" ref); annotate records it.
+        # Optional acceptance limits from the config's `alignment` block (tiny_voca.annotate's own defaults otherwise).
+        limits = []
+        for key in ("max_weak_phone_fraction", "min_token_probability", "max_phone_frames", "min_vowel_voiced",
+                    "min_phones_per_second", "max_phones_per_second"):
+            if key in self.c.get("alignment", {}):
+                limits += [f"--{key.replace('_', '-')}", self.c["alignment"][key]]
         self.tv(["-m", "tiny_voca.annotate", "--features", features, "--output", out, "--config", f"{self.v}/config.json",
-                 "--dataset-revision", f"synthetic-{self.lang}-{label}", "--device", "cuda"],
+                 "--dataset-revision", f"synthetic-{self.lang}-{label}", "--device", "cuda", *limits],
                 self.need_gpu("align")[0], "align")
 
     def align(self):
@@ -343,6 +349,14 @@ class Recipe:
         done = lambda name: (a / f".{name}").touch()
         if todo("raw-features"):
             self.features(f"{v}/dataset/raw", f"{v}/align/raw-features"); done("raw-features")
+        if todo("calibrate"):   # the recogniser's own symbols for this language's phones, before any annotation
+            self.tv([f"{S}/calibrate_aligner.py", "--profile", f"{v}/profile.json", "--data", f"{v}/dataset/raw",
+                     "--apply"], self.need_gpu("align")[0], "align")
+            done("calibrate")
+            calibration = json.loads((self.h / "aligner_calibration.json").read_text(encoding="utf-8"))
+            log(f"align: recogniser heard the phones' labels {100 * calibration['label_heard_before']:.0f}% of the "
+                f"time, {100 * calibration['label_heard_after']:.0f}% with the calibrated labels; changed "
+                f"{calibration['changed']}")
         if not self.extras["trim_edges"]:
             if todo("annotations"):
                 self.annotate(f"{v}/align/raw-features", f"{v}/align/annotations", "raw"); done("annotations")

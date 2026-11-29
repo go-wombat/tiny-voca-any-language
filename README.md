@@ -29,7 +29,7 @@ texts ─► profile ─► design ─► pick ─► gate ─► render ─► 
 | `render` | Every sentence in every voice. The teacher clones ONE reference clip per voice, so the voice stays the same. Spread over all GPUs, resumable. |
 | `filter` | Whisper large-v3 reads every clip back. A rejected clip is rendered once more with another seed, as upstream's generator does. |
 | `dataset` | Keeps clips under `whisper.max_cer`. One dataset with all voices, split by sentence. |
-| `align` | tiny-voca's features and forced alignment. By default, clip edges are trimmed at the aligned speech (teachers add silence) and alignment runs again. |
+| `align` | tiny-voca's features and forced alignment. The aligner's phone labels are first calibrated to what its recogniser hears in this language (docs/frontends.md). By default, clip edges are then trimmed at the aligned speech (teachers add silence) and alignment runs again. Optional `alignment` limits in the config (`max_weak_phone_fraction`, `min_token_probability`, ...) are passed to `tiny_voca.annotate`. |
 | `train` | tiny-voca from scratch, the upstream command: 104k steps, GAN from step 8k. |
 | `vocoder` | Optional extra: a neural vocoder fitted to the voice model's own output. |
 | `eval` | tiny-voca's own `evaluate` (duration and pause ratios, mel distance to the teacher). Also renders held-out sentences in every voice and reports Whisper CER/WER, DNSMOS/UTMOS and pulse locking (buzz), next to the teacher and an optional baseline. |
