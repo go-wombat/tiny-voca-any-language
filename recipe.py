@@ -122,6 +122,13 @@ class Recipe:
         """A tiny-voca module (`-m x ...`) or script, with the language profile registered (scripts/tv.py)."""
         self.run("engine", ["python", f"{S}/tv.py", *command], gpu, name, env)
 
+    def need_disk(self, needed, what, spare=5e9):
+        """Stop before a step would fill the state disk, which other programs may share."""
+        free = shutil.disk_usage(self.h).free
+        if free < needed + spare:
+            raise SystemExit(f"{what} needs about {needed / 1e9:.1f} GB and {spare / 1e9:.0f} GB should stay free, but "
+                             f"{self.h} has {free / 1e9:.1f} GB free; make room and run it again")
+
     def need_gpu(self, what):
         if not self.gpus:
             raise SystemExit(f"{what} needs an NVIDIA GPU and nvidia-smi found none (set GPUS to override)")
@@ -424,6 +431,12 @@ class Recipe:
         _, features = self.data()
         if not (self.rh / "vocoder-base" / "vocoder.pt").exists():
             self.tv(self.vocoder_base_command(), gpu, "vocoder-base")
+        # a pair (slim feature copy + the model's mel) takes about as much as a feature file
+        pairs = self.rh / "pairs" / "pairs.jsonl"
+        left = len(self.jsonl(self.h / "align" / "annotations" / "train.jsonl"))
+        left -= len(self.jsonl(pairs)) if pairs.exists() else 0
+        sizes = [e.stat().st_size for e in os.scandir(self.host(features) / "train") if e.name.endswith(".pt")]
+        self.need_disk(left * sum(sizes) / max(1, len(sizes)), "vocoder pairs")
         self.tv([f"{S}/make_pairs.py", "--checkpoint", f"{rv}/voice/inference.pt", "--annotations",
                  f"{self.v}/align/annotations/train.jsonl", "--output", f"{rv}/pairs", "--device", "cuda"], gpu, "vocoder")
         target = self.rh / "vocoder" / "steps.json"   # the fit's last step, fixed once so a resume keeps the schedule
@@ -441,7 +454,8 @@ class Recipe:
                  "--warmup", 500, "--batch", 32, "--teacher", "vocos", "--distill-mode", "spectrum", "--distill-weight", 4,
                  "--pairs", f"{rv}/pairs/pairs.jsonl", "--pair-fraction", 0.7, "--device", "cuda", "--workers", 6,
                  "--save-every", 1000, "--keep-every", 4000], gpu, "vocoder", {"PAIR_SMOOTH": o.get("pair_smooth", 9)})
-        log(f"vocoder: {self.rh / 'vocoder' / 'vocoder.pt'}")
+        shutil.rmtree(self.rh / "pairs")   # only the fit reads them; make_pairs.py rebuilds them from the voice model
+        log(f"vocoder: {self.rh / 'vocoder' / 'vocoder.pt'} (removed the pairs)")
 
     def vocoder_args(self):
         return ["--vocoder", f"{self.rv}/vocoder/vocoder.pt"] if self.extras["neural_vocoder"] else []

@@ -108,11 +108,14 @@ def main():
                     cut[:fade] *= ramp
                 if end < n:
                     cut[-fade:] *= ramp[::-1]
-                cut = cut.astype(np.float32)
+                # 16-bit PCM like the teachers' renders (half the size of float); samples outside the fades keep
+                # their exact values
+                pcm = np.clip(np.round(cut * 32768), -32768, 32767).astype(np.int16)
+                cut = pcm.astype(np.float32) / 32768   # what readers get back from the file
                 removed["lead"].append(start / sr)
                 removed["tail"].append((n - end) / sr)
                 path = a.output / row["audio"]
-                sf.write(path, cut, sr, subtype="FLOAT", format="WAV")
+                sf.write(path, pcm, sr, subtype="PCM_16", format="WAV")
                 row.update(audio_sha256=hashlib.sha256(path.read_bytes()).hexdigest(), waveform_sha256=waveform_sha256(cut, sr),
                            duration_seconds=round(len(cut) / sr, 3),
                            edge_trim={"untrimmed_audio_sha256": row.get("audio_sha256"), "start_sample": start,
