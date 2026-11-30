@@ -16,7 +16,7 @@ runs in Docker. A language is one JSON file.
 ## How it works
 
 ```
-texts ─► profile ─► design ─► pick ─► gate ─► render ─► filter ─► dataset ─► align ─► train ─► (vocoder) ─► eval ─► listen ─► export
+texts ─► profile ─► design ─► pick ─► gate ─► render ─► filter ─► dataset ─► align ─► train ─► vocoder ─► eval ─► listen ─► export
 ```
 
 | stage | what it does |
@@ -31,7 +31,7 @@ texts ─► profile ─► design ─► pick ─► gate ─► render ─► 
 | `dataset` | Keeps clips under `whisper.max_cer`. One dataset with all voices, split by sentence. |
 | `align` | tiny-voca's features and forced alignment. The aligner's phone labels are first calibrated to what its recogniser hears in this language (docs/frontends.md). By default, clip edges are then trimmed at the aligned speech (teachers add silence) and alignment runs again. Optional `alignment` limits in the config (`max_weak_phone_fraction`, `min_token_probability`, ...) are passed to `tiny_voca.annotate`. |
 | `train` | tiny-voca from scratch, the upstream command: 104k steps, GAN from step 8k. |
-| `vocoder` | Optional extra: a neural vocoder fitted to the voice model's own output. |
+| `vocoder` | A neural vocoder fitted to the voice model's own output (the `neural_vocoder` extra, on by default). |
 | `eval` | tiny-voca's own `evaluate` (duration and pause ratios, mel distance to the teacher). Also renders held-out sentences in every voice and reports Whisper CER/WER, DNSMOS/UTMOS and pulse locking (buzz), next to the teacher and an optional baseline. |
 | `listen` | Per voice, the same sentences as teacher → model → baseline, loudness-matched. |
 | `export` | ONNX and an int8 version, plus `profile.json` and `tv.py` to run the PyTorch model. |
@@ -48,7 +48,7 @@ texts ─► profile ─► design ─► pick ─► gate ─► render ─► 
   - features ~0.5 MB per clip, 22 GB (the untrimmed ones are deleted once trimming is done);
   - model caches ~6 GB.
 
-  With `neural_vocoder`, its pairs take another ~0.5 MB per training clip (17 GB) until the fit ends. The stage
+  The neural vocoder's pairs take another ~0.5 MB per training clip (17 GB) until the fit ends. The stage
   checks the free space before it starts.
 - A language that the teacher speaks and that eSpeak NG supports.
   - [OmniVoice](https://huggingface.co/k2-fsa/OmniVoice) (`teacher.kind: "omnivoice"`) speaks more than 600
@@ -117,7 +117,7 @@ that a plain cardinal reading gets wrong.
 | `design` | The sentences every candidate speaks, the seeds, the shortlist size. |
 | `gate` | How many held-out sentences, and the CER and P808 limits. |
 | `train` | `steps`, `gan_start`, `extra_args` for `tiny_voca.train`. |
-| `extras` | `trim_edges` (on), `neural_vocoder` (off), `texture` (off): see below. |
+| `extras` | `trim_edges` (on), `neural_vocoder` (on), `texture` (off): see below. |
 | `eval` | Number of clips, optional `probes` (jsonl with `id`, `text`), optional `baseline` (`voice`, `vocoder`, `profile`, `voices` = {this voice: baseline voice}). |
 
 Licences: check that the teacher's licence lets its output train another model, and that the sentence
@@ -131,10 +131,12 @@ with `RUN=<name>` against the base on the same data, and keep it only if `eval` 
 - **`trim_edges`** (on): cuts each clip at its aligned first and last phone. Every teacher leaves some silence;
   without the cut the model learns to start every sentence with it. It cuts at aligned phones rather than by
   energy, so quiet onsets (s, f, h) survive.
-- **`neural_vocoder`** (off): tiny-voca-it's neural vocoder replaces the built-in pulse/noise waveform
+- **`neural_vocoder`** (on): tiny-voca-it's neural vocoder replaces the built-in pulse/noise waveform
   generator. It trains a base model in parallel with the voice model (on a second GPU when there is one), then
-  fits it to the voice model's own output, smoothed over 9 frames. On real recordings this removed a metallic
-  buzz. On clean synthetic speech the built-in generator may already be enough.
+  fits it to the voice model's own output, smoothed over 9 frames. The built-in generator sounded robotic by ear
+  in both Danish and Ukrainian, even on a clean synthetic teacher. In Ukrainian the vocoder raised UTMOS from
+  3.17 to 3.64 (male) and from 3.63 to 3.66 (female), with Whisper CER unchanged. It costs ~13 GPU hours (base
+  ~11 h, fit ~2.5 h) and adds ~9 MB to the export. Turn it off only for the smallest model.
 - **`texture`** (off): a loss on the frame-to-frame change of the spectrum from 1 kHz up, with a Vocos-mel
   loss. It livens vowels that otherwise sound flat.
 

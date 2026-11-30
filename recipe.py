@@ -83,7 +83,7 @@ class Recipe:
         self.gpus = [g for g, _ in self.gpu_info]
         self.workers = os.environ.get("WORKERS", "8")
         self.voices = [v["id"] for v in self.c["voices"]]
-        self.extras = {"trim_edges": True, "neural_vocoder": False, "texture": False, **self.c.get("extras", {})}
+        self.extras = {"trim_edges": True, "neural_vocoder": True, "texture": False, **self.c.get("extras", {})}
         inputs = Path(os.environ.get("INPUTS_ROOT", self.state / "shared" / "inputs")).resolve()
         for folder in (self.h / ".done", self.h / "logs", self.state / "shared", inputs):
             folder.mkdir(parents=True, exist_ok=True)
